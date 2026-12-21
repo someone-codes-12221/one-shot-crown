@@ -159,19 +159,24 @@ export function buildArenaContainer(renderer = null) {
   floorContainer.addChild(grainSprite);
 
   // Persistent Ink-Scar Floor RenderTexture (v1.4.0)
-  const floorRT = PIXI.RenderTexture.create({
-    width: ARENA_WIDTH,
-    height: ARENA_HEIGHT,
-    resolution: Math.min(window.devicePixelRatio || 1, 2),
-  });
-  const floorScarSprite = new PIXI.Sprite(floorRT);
-  floorContainer.addChild(floorScarSprite);
+  let floorRT = null;
+  try {
+    floorRT = PIXI.RenderTexture.create({
+      width: ARENA_WIDTH,
+      height: ARENA_HEIGHT,
+      resolution: Math.min(window.devicePixelRatio || 1, 2),
+    });
+    const floorScarSprite = new PIXI.Sprite(floorRT);
+    floorContainer.addChild(floorScarSprite);
+  } catch {
+    floorRT = null;
+  }
   const stampGfx = new PIXI.Graphics();
   const emptyContainer = new PIXI.Container();
 
   function clearFloorScars(r = null) {
     const rend = r || storedRenderer;
-    if (!rend) return;
+    if (!rend || !floorRT) return;
     storedRenderer = rend;
     try {
       rend.render({ container: emptyContainer, target: floorRT, clear: true });
@@ -180,7 +185,7 @@ export function buildArenaContainer(renderer = null) {
 
   function stampToFloor(r = null) {
     const rend = r || storedRenderer;
-    if (!rend) return;
+    if (!rend || !floorRT) return;
     storedRenderer = rend;
     try {
       rend.render({ container: stampGfx, target: floorRT, clear: false });
@@ -1767,176 +1772,6 @@ export function createAimLaser(parentContainer) {
   return {
     update,
   };
-}
-
-export function createCutFrameLayer(parentContainer) {
-  const gfx = new PIXI.Graphics();
-  gfx.visible = false;
-  parentContainer.addChild(gfx);
-
-  let timer = 0;
-  let maxDur = 0.065;
-  let targetX = ARENA_WIDTH * 0.5;
-  let targetY = ARENA_HEIGHT * 0.5;
-  let slashAngle = -Math.PI * 0.25;
-  let cutStyle = 'slash';
-
-  function trigger(x, y, angle = -Math.PI * 0.25, style = 'slash', duration = 0.065) {
-    targetX = x;
-    targetY = y;
-    slashAngle = angle;
-    cutStyle = style;
-    maxDur = Math.max(0.03, duration);
-    timer = maxDur;
-    gfx.visible = true;
-  }
-
-  function update(dt) {
-    if (timer <= 0) {
-      if (gfx.visible) {
-        gfx.clear();
-        gfx.visible = false;
-      }
-      return;
-    }
-    timer = Math.max(0, timer - dt);
-    const p = 1 - timer / maxDur;
-    gfx.clear();
-
-    const invertPhase = p < 0.45;
-    const bgCol = invertPhase ? COLORS.playerArmor : 0x08090C;
-    const lineCol = invertPhase ? 0x08090C : COLORS.playerArmor;
-    const accentCol = cutStyle === 'execute' ? COLORS.tier3 : COLORS.coreAccent;
-
-    // Subtle high-contrast vignette bars along edges
-    gfx.rect(0, 0, ARENA_WIDTH, 18).fill({ color: bgCol, alpha: 0.85 });
-    gfx.rect(0, ARENA_HEIGHT - 18, ARENA_WIDTH, 18).fill({ color: bgCol, alpha: 0.85 });
-    gfx.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill({ color: bgCol, alpha: invertPhase ? 0.18 : 0.12 });
-
-    // 28 radial B&W manga speedlines stabbing inward toward (targetX, targetY)
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2 + (i % 2) * 0.04;
-      const innerR = 68 + (i % 3) * 28;
-      const outerR = 620;
-      const x0 = targetX + Math.cos(a) * outerR;
-      const y0 = targetY + Math.sin(a) * outerR;
-      const x1 = targetX + Math.cos(a) * innerR;
-      const y1 = targetY + Math.sin(a) * innerR;
-      gfx
-        .moveTo(x0, y0)
-        .lineTo(x1, y1)
-        .stroke({ width: i % 4 === 0 ? 3.2 : 1.6, color: i % 3 === 0 ? accentCol : lineCol, alpha: 0.82 });
-    }
-
-    // 620px tapered diagonal ink slash through (targetX, targetY)
-    const cos = Math.cos(slashAngle);
-    const sin = Math.sin(slashAngle);
-    const px = -sin;
-    const py = cos;
-    const halfLen = 310;
-    const halfThick = (cutStyle === 'execute' ? 18 : 12) * (1 - p * 0.6);
-
-    gfx
-      .poly([
-        targetX - cos * halfLen, targetY - sin * halfLen,
-        targetX + px * halfThick, targetY + py * halfThick,
-        targetX + cos * halfLen, targetY + sin * halfLen,
-        targetX - px * halfThick, targetY - py * halfThick,
-      ])
-      .fill({ color: lineCol, alpha: 0.96 })
-      .stroke({ width: 2, color: accentCol, alpha: 0.9 });
-
-    if (timer <= 0) {
-      gfx.clear();
-      gfx.visible = false;
-    }
-  }
-
-  function reset() {
-    timer = 0;
-    gfx.clear();
-    gfx.visible = false;
-  }
-
-  return { trigger, update, reset };
-}
-
-export function createRoomTransitionLayer(parentContainer) {
-  const gfx = new PIXI.Graphics();
-  gfx.visible = false;
-  parentContainer.addChild(gfx);
-
-  let active = false;
-  let timer = 0;
-  let swapped = false;
-  let swapCallback = null;
-
-  function play(onSwap) {
-    active = true;
-    timer = 0;
-    swapped = false;
-    swapCallback = onSwap;
-    gfx.visible = true;
-  }
-
-  function update(dt) {
-    if (!active) return;
-    timer += dt;
-    gfx.clear();
-
-    const half = 0.09; // 90ms in + 90ms out = 180ms total
-    if (timer >= half && !swapped) {
-      swapped = true;
-      swapCallback?.();
-      swapCallback = null;
-    }
-
-    if (timer >= half * 2) {
-      active = false;
-      gfx.clear();
-      gfx.visible = false;
-      return;
-    }
-
-    const inPhase = timer < half;
-    const p = inPhase ? timer / half : 1 - (timer - half) / half;
-    const skew = 115; // ~-12deg slant across 960 height
-
-    for (let i = 0; i < 3; i++) {
-      const yTop = i * (ARENA_HEIGHT / 3) - 4;
-      const h = ARENA_HEIGHT / 3 + 8;
-      const dir = i % 2 === 0 ? 1 : -1;
-      const sweepW = (ARENA_WIDTH + skew * 2) * p;
-      const xStart = dir > 0 ? -skew : ARENA_WIDTH + skew - sweepW;
-      const xEnd = xStart + sweepW;
-
-      gfx
-        .poly([
-          xStart, yTop,
-          xEnd, yTop,
-          xEnd - skew * 0.4, yTop + h,
-          xStart - skew * 0.4, yTop + h,
-        ])
-        .fill({ color: 0x08090C, alpha: 0.98 });
-
-      const leadX = dir > 0 ? xEnd : xStart;
-      gfx
-        .moveTo(leadX, yTop)
-        .lineTo(leadX - skew * 0.4, yTop + h)
-        .stroke({ width: 2.2, color: COLORS.playerArmor, alpha: 0.9 });
-    }
-  }
-
-  function reset() {
-    active = false;
-    timer = 0;
-    swapped = false;
-    swapCallback = null;
-    gfx.clear();
-    gfx.visible = false;
-  }
-
-  return { play, update, reset };
 }
 
 /**

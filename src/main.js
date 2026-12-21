@@ -74,43 +74,67 @@ import { rollGreedDeals } from './greed.js';
 
 const KILL_POINTS = { DART: 100, AEGIS: 180, LANCE: 180, VEX: 220 };
 
-let runtimeErrBar = null;
-function showRuntimeErrorBar(message) {
+// Stop localhost Service Worker cache poisoning during local dev
+if (typeof window !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   try {
-    if (!runtimeErrBar) {
-      runtimeErrBar = document.createElement('div');
-      runtimeErrBar.id = 'runtime-error-bar';
-      runtimeErrBar.style.cssText =
-        'position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:rgba(20,10,12,0.96);border:1px solid #E63946;color:#F4F4F0;font:11px/1.4 monospace;box-shadow:0 8px 24px rgba(0,0,0,0.7);';
+    navigator.serviceWorker?.getRegistrations?.().then((regs) => {
+      regs.forEach((r) => r.unregister());
+    }).catch(() => {});
+  } catch { /* guard */ }
+}
+
+let crashGuardBanner = null;
+function showCrashGuardBanner(message, source = '', lineno = 0) {
+  try {
+    const loc = source ? ` (${source.split('/').pop()}:${lineno || '?'})` : '';
+    const fullText = `CRASH GUARD // ${message}${loc}`;
+    if (!crashGuardBanner) {
+      crashGuardBanner = document.createElement('div');
+      crashGuardBanner.id = 'crash-guard-banner';
+      crashGuardBanner.style.cssText =
+        'position:fixed;top:8px;left:10px;right:10px;z-index:999999;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:#101218;border:2px solid #E63946;box-shadow:4px 4px 0 #E63946;color:#F4F4F0;font:600 11px/1.35 "IBM Plex Mono",monospace;';
       const txt = document.createElement('span');
-      txt.id = 'runtime-error-text';
-      txt.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      txt.id = 'crash-guard-text';
+      txt.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:6px;flex-shrink:0;';
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.textContent = 'COPY';
+      copyBtn.style.cssText =
+        'padding:4px 8px;background:#F4F4F0;color:#08090C;border:none;font:700 10px monospace;cursor:pointer;';
+      copyBtn.addEventListener('click', () => {
+        const t = document.getElementById('crash-guard-text')?.textContent || fullText;
+        navigator.clipboard?.writeText?.(t).catch(() => {});
+      });
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.textContent = 'DISMISS';
       closeBtn.style.cssText =
-        'padding:4px 8px;background:#E63946;color:#0E1015;border:none;font:700 10px monospace;cursor:pointer;flex-shrink:0;';
+        'padding:4px 8px;background:#E63946;color:#08090C;border:none;font:700 10px monospace;cursor:pointer;';
       closeBtn.addEventListener('click', () => {
-        if (runtimeErrBar) runtimeErrBar.style.display = 'none';
+        if (crashGuardBanner) crashGuardBanner.style.display = 'none';
       });
-      runtimeErrBar.appendChild(txt);
-      runtimeErrBar.appendChild(closeBtn);
-      document.body.appendChild(runtimeErrBar);
+      actions.appendChild(copyBtn);
+      actions.appendChild(closeBtn);
+      crashGuardBanner.appendChild(txt);
+      crashGuardBanner.appendChild(actions);
+      document.body.appendChild(crashGuardBanner);
     }
-    const textEl = document.getElementById('runtime-error-text');
-    if (textEl) textEl.textContent = `ERR: ${message}`;
-    runtimeErrBar.style.display = 'flex';
+    const textEl = document.getElementById('crash-guard-text');
+    if (textEl) textEl.textContent = fullText;
+    crashGuardBanner.style.display = 'flex';
   } catch {
     // Ignore DOM fallback errors
   }
 }
 
 window.addEventListener('error', (event) => {
-  showRuntimeErrorBar(event?.message || 'Uncaught script error');
+  showCrashGuardBanner(event?.message || 'Uncaught script error', event?.filename || '', event?.lineno || 0);
 });
 window.addEventListener('unhandledrejection', (event) => {
   const reason = event?.reason;
-  showRuntimeErrorBar(reason?.message || String(reason || 'Unhandled promise rejection'));
+  showCrashGuardBanner(reason?.message || String(reason || 'Unhandled promise rejection'));
 });
 
 function showBootError(container, err) {
@@ -1867,7 +1891,7 @@ async function bootstrap() {
       const isChronoSlow = mutMgr.hasMutation('chrono_yank') && mutMgr.mutState.chronoActive;
       if (gameState === 'ROOM_CLEAR') {
         fx.setTargetTimeScale(0.55 * debugSpeedMult);
-      if (boss.state.active && boss.state.executeState === 'STAGGER_EXECUTE') {
+      } else if (boss.state.active && boss.state.executeState === 'STAGGER_EXECUTE') {
         fx.setTargetTimeScale(0.45 * debugSpeedMult);
       } else if (isChronoSlow) {
         fx.setTargetTimeScale(0.56 * debugSpeedMult);

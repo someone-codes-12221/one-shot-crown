@@ -543,6 +543,7 @@ body {
   font-size: 14px;
   color: var(--ink-gold);
   opacity: 0.65;
+  pointer-events: none;
 }
 .title-overlay::before { top: 12px; left: 14px; }
 .title-overlay::after { bottom: 12px; right: 14px; }
