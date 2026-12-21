@@ -373,6 +373,38 @@ export function checkBossCleaveHit(boss, player) {
   return Math.abs(player.y - boss.cleaveY) <= player.radius + 9;
 }
 
+export function checkBossInkWaveHit(boss, player) {
+  if (!boss?.active || !boss.alive || !boss.inkWaves || player.dashTimer > 0) return false;
+  for (let i = 0; i < boss.inkWaves.length; i++) {
+    const w = boss.inkWaves[i];
+    const perp = w.angle + Math.PI * 0.5;
+    const px = Math.cos(perp);
+    const py = Math.sin(perp);
+    const ax = w.x - px * w.halfWidth;
+    const ay = w.y - py * w.halfWidth;
+    const bx = w.x + px * w.halfWidth;
+    const by = w.y + py * w.halfWidth;
+    const hitR = player.radius + 10;
+    if (pointToSegmentDistSq(player.x, player.y, ax, ay, bx, by) <= hitR * hitR) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function checkBossChalkLineHit(boss, player) {
+  if (!boss?.active || !boss.alive || !boss.chalkLines || player.dashTimer > 0) return false;
+  const hitR = player.radius + 8;
+  for (let i = 0; i < boss.chalkLines.length; i++) {
+    const cl = boss.chalkLines[i];
+    if (cl.state !== 'fire') continue;
+    if (pointToSegmentDistSq(player.x, player.y, cl.x1, cl.y1, cl.x2, cl.y2) <= hitR * hitR) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, boss = null) {
   if (!bullet.active || bullet.capturedBy || dt <= 0) return 0;
 
@@ -442,6 +474,7 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
 
           bullet.vx = vxTest;
           bullet.vy = vyTest;
+          bullet.bouncesSinceParry = (bullet.bouncesSinceParry || 0) + 1;
 
           if (seg.pillarId) {
             callbacks?.onPillarPing?.(seg.pillarId, hit.cx, hit.cy);
@@ -537,7 +570,7 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
       }
     }
 
-    if (boss?.active && boss.alive && !bullet.hostileToPlayer && boss.hitCooldown <= 0 && boss.feintTimer <= 0) {
+    if (boss?.active && boss.alive && !bullet.hostileToPlayer && boss.hitCooldown <= 0 && boss.feintTimer <= 0 && boss.blinkVolleyTimer <= 0) {
       const bdx = bullet.x - boss.x;
       const bdy = bullet.y - boss.y;
       const hitR = boss.radius + r;

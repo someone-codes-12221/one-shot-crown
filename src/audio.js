@@ -519,6 +519,69 @@ export function createAudioEngine() {
     } catch { /* guard */ }
   }
 
+  function playCutFrame() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(parrySub, 'F#0', '8n', now);
+      safeTrigger(whiffNoise, null, '32n', now);
+      safeTrigger(parryClang, 1480, '16n', now + 0.015);
+    } catch { /* guard */ }
+  }
+
+  function playWallRecoil(tier = 2) {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(hurtSub, tier >= 3 ? 'E1' : 'A1', '16n', now);
+      safeTrigger(bounceSynth, tier >= 3 ? 280 : 210, '32n', now + 0.01);
+    } catch { /* guard */ }
+  }
+
+  function playBossGuardDeflect() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(shieldClang, 310, '16n', now);
+      safeTrigger(parryClang, 520, '32n', now + 0.015);
+    } catch { /* guard */ }
+  }
+
+  function playBossBlinkVolley() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(vexSynth, 987.77, '16n', now);
+      safeTrigger(parryClang, 1479.98, '16n', now + 0.03);
+    } catch { /* guard */ }
+  }
+
+  function playBossExecuteReady() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(parrySub, 'D1', '4n', now);
+      safeTrigger(clearSynth, ['D4', 'A4', 'D5'], '8n', now + 0.02);
+    } catch { /* guard */ }
+  }
+
+  function playBossExecuteSlash() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(parrySub, 'C0', '2n', now);
+      safeTrigger(whiffNoise, null, '16n', now);
+      safeTrigger(parryClang, 1760, '4n', now + 0.02);
+      safeTrigger(clearSynth, ['D5', 'F#5', 'A5'], '4n', now + 0.05);
+    } catch { /* guard */ }
+  }
+
   function setMuted(nextMuted) {
     muted = !!nextMuted;
     try {
@@ -587,6 +650,12 @@ export function createAudioEngine() {
     playDash,
     playDashParry,
     playGreedPick,
+    playCutFrame,
+    playWallRecoil,
+    playBossGuardDeflect,
+    playBossBlinkVolley,
+    playBossExecuteReady,
+    playBossExecuteSlash,
     setMuted,
     toggleMute,
     isMuted,

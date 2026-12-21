@@ -325,15 +325,99 @@ export function createBossRig(worldContainer, enemyLayer, beamLayer) {
         .stroke({ width: 1.5, color: COLORS.playerArmor, alpha: 0.9 });
     }
 
-    // Phase 2 Rising Reflectors 0.55s floor warning outlines
+    // Phase 2 Rising Mirror Pillars 0.55s floor warning outlines
     if (boss.reflectorWarningTimer > 0) {
-      const layout = getArenaLayout('arbiter_reflectors');
+      const layout = getArenaLayout('arbiter_mirror_pillars');
       const alpha = 0.4 + Math.sin(elapsed * 26) * 0.35;
       for (const poly of layout.polygons) {
         const flat = [];
         for (const pt of poly) flat.push(pt.x, pt.y);
         worldGfx.poly(flat).stroke({ width: 2, color: COLORS.tier3, alpha });
       }
+    }
+
+    // Phase 2 Directional Guard Arc (±62° = 1.082 rad)
+    if (boss.phase === 2 && boss.guardStaggerTimer <= 0) {
+      const gStart = boss.guardAngle - 1.082;
+      const gEnd = boss.guardAngle + 1.082;
+      worldGfx
+        .arc(boss.x, boss.y, boss.radius + 10, gStart, gEnd)
+        .stroke({ width: 4.5, color: COLORS.bronzeBevel, alpha: 0.9 });
+      worldGfx
+        .arc(boss.x, boss.y, boss.radius + 13, gStart + 0.08, gEnd - 0.08)
+        .stroke({ width: 1.5, color: COLORS.coreAccent, alpha: 0.75 });
+    }
+
+    // Phase 1+ Crescent Ink Wave windup & projectiles
+    if (boss.waveWindupTimer > 0) {
+      const wp = 1 - boss.waveWindupTimer / 0.55;
+      const ax = boss.x + Math.cos(boss.waveAimAngle) * 32;
+      const ay = boss.y + Math.sin(boss.waveAimAngle) * 32;
+      worldGfx
+        .arc(ax, ay, 24 + wp * 20, boss.waveAimAngle - 0.65, boss.waveAimAngle + 0.65)
+        .stroke({ width: 2.5, color: COLORS.tier3, alpha: 0.4 + wp * 0.5 });
+    }
+    if (boss.inkWaves && boss.inkWaves.length > 0) {
+      for (const w of boss.inkWaves) {
+        const perp = w.angle + Math.PI * 0.5;
+        const cosA = Math.cos(w.angle);
+        const sinA = Math.sin(w.angle);
+        const px = Math.cos(perp);
+        const py = Math.sin(perp);
+        const hw = w.halfWidth;
+        worldGfx
+          .poly([
+            w.x + px * hw - cosA * 10, w.y + py * hw - sinA * 10,
+            w.x + cosA * 16, w.y + sinA * 16,
+            w.x - px * hw - cosA * 10, w.y - py * hw - sinA * 10,
+            w.x + cosA * 2, w.y + sinA * 2,
+          ])
+          .fill({ color: 0x08090C, alpha: 0.92 })
+          .stroke({ width: 2.2, color: COLORS.tier3, alpha: 0.95 });
+      }
+    }
+
+    // Phase 3 Blink-Volley hold diagonal cut-line
+    if (boss.blinkVolleyTimer > 0) {
+      const cutA = boss.blinkVolleyAngle;
+      worldGfx
+        .moveTo(boss.x - Math.cos(cutA) * 40, boss.y - Math.sin(cutA) * 40)
+        .lineTo(boss.x + Math.cos(cutA) * 320, boss.y + Math.sin(cutA) * 320)
+        .stroke({ width: 2.4, color: COLORS.tier3, alpha: 0.88 });
+      worldGfx
+        .circle(boss.x, boss.y, 44 + (boss.blinkVolleyTimer / 0.42) * 26)
+        .stroke({ width: 2, color: COLORS.playerArmor, alpha: 0.85 });
+    }
+
+    // Phase 3 Chalk Execution Lines
+    if (boss.chalkLines && boss.chalkLines.length > 0) {
+      for (const cl of boss.chalkLines) {
+        if (cl.state === 'warn') {
+          const pulse = 0.45 + Math.sin(elapsed * 28) * 0.35;
+          worldGfx
+            .moveTo(cl.x1, cl.y1).lineTo(cl.x2, cl.y2)
+            .stroke({ width: 2.2, color: COLORS.tier3, alpha: pulse });
+        } else {
+          worldGfx
+            .moveTo(cl.x1, cl.y1).lineTo(cl.x2, cl.y2)
+            .stroke({ width: 16, color: COLORS.tier3, alpha: 0.85 });
+          worldGfx
+            .moveTo(cl.x1, cl.y1).lineTo(cl.x2, cl.y2)
+            .stroke({ width: 5, color: COLORS.playerArmor, alpha: 1 });
+        }
+      }
+    }
+
+    // Interactive [ EXECUTE ] Stagger Target Lock
+    if (boss.executeState === 'STAGGER_EXECUTE') {
+      const ep = boss.executeTimer / 1.8;
+      const r = 56 + Math.sin(elapsed * 22) * 4;
+      worldGfx
+        .circle(boss.x, boss.y, r)
+        .stroke({ width: 3, color: COLORS.coreAccent, alpha: 0.95 });
+      worldGfx
+        .arc(boss.x, boss.y, r + 8, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * ep)
+        .stroke({ width: 2.5, color: COLORS.tier3, alpha: 0.95 });
     }
 
     // Horizon Cleave sweep bar

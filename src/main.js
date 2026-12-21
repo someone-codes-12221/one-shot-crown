@@ -30,6 +30,8 @@ import {
   createAimLaser,
   createJoystickVisual,
   createMutationFxLayer,
+  createCutFrameLayer,
+  createRoomTransitionLayer,
 } from './sprites.js';
 import { createBossRig } from './bossVisuals.js';
 import { createArbiterBoss } from './boss.js';
@@ -52,6 +54,8 @@ import {
   checkPlayerEnemyContact,
   checkLanceBeamHit,
   checkBossCleaveHit,
+  checkBossInkWaveHit,
+  checkBossChalkLineHit,
 } from './physics.js';
 import { createPlayer, createBullet } from './entities.js';
 import { createFxManager } from './fx.js';
@@ -140,12 +144,20 @@ async function bootstrap() {
     canvasFrame.appendChild(app.canvas);
 
     const worldContainer = new PIXI.Container();
+    worldContainer.pivot.set(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5);
+    worldContainer.position.set(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5);
     const overlayContainer = new PIXI.Container();
     app.stage.addChild(worldContainer);
     app.stage.addChild(overlayContainer);
 
-    const arena = buildArenaContainer();
+    const arena = buildArenaContainer(app.renderer);
     worldContainer.addChild(arena.container);
+    const cutFrameLayer = createCutFrameLayer(overlayContainer);
+    const roomTransLayer = createRoomTransitionLayer(overlayContainer);
+    let cameraZoom = 1.0;
+    function triggerCameraZoom(target = 1.045) {
+      cameraZoom = Math.max(cameraZoom, target);
+    }
 
     const aimLaser = createAimLaser(worldContainer);
     const dustPool = createDustPool(worldContainer);
@@ -603,12 +615,24 @@ async function bootstrap() {
       const spec = ENEMY_TYPES[enemy.type];
       const colors = enemy.isApex ? [COLORS.coreAccent, COLORS.playerArmor] : spec.shatterColors;
       fx.triggerEnemyKill(enemy.x, enemy.y, dirX, dirY, colors, isShieldShatter || enemy.isApex);
+      arena.stampKillScar(enemy.x, enemy.y, dirX, dirY, app.renderer);
 
       if (isShieldShatter) audio.playShieldClang();
       else audio.playEnemyKill();
 
       enemy.rig.destroy();
       hookBus.emit('onKill', buildHookCtx({ enemy, isShieldShatter }));
+
+      const rDef = ROOMS[currentRoomIndex];
+      if (gameState === 'COMBAT' && rDef && !rDef.isBoss) {
+        const hasNextWave = currentWaveIndex + 1 < rDef.waves.length;
+        const remaining = enemies.filter((e) => e.alive).length;
+        if (!hasNextWave && remaining === 0) {
+          cutFrameLayer.trigger(enemy.x, enemy.y, Math.atan2(dirY, dirX), 'slash', 0.065);
+          audio.playCutFrame();
+          triggerCameraZoom(1.04);
+        }
+      }
     }
 
     function clearAllEnemies() {
@@ -735,6 +759,7 @@ async function bootstrap() {
       clearAllEnemies();
       mutationFx.clearAll();
       boss.reset();
+      arena.clearFloorScars(app.renderer);
 
       currentRoomIndex = roomIdx;
       currentWaveIndex = 0;
@@ -765,7 +790,7 @@ async function bootstrap() {
 
       if (roomDef.isBoss) {
         music.setTrack('boss');
-        boss.spawn(loopCount, activeDecrees, getCrownDef(activeCrownId));
+        boss.spawn(loopCount, activeDecrees, getCrownDef(activeCrownId), rng.next);
         if (skipBossIntro) {
           player.state.x = 270;
           player.state.y = 770;
@@ -947,14 +972,14 @@ async function bootstrap() {
       hookBus.emit('onRoomClear', buildHookCtx({ roomNum }));
       if (DRAFT_ROOMS.includes(roomNum)) {
         openMutationDraft(roomNum, () => {
-          startRoom(roomNum);
+          roomTransLayer.play(() => startRoom(roomNum));
         });
       } else if (roomNum === 3 || roomNum === 6) {
         openGreedFlow(roomNum, () => {
-          startRoom(roomNum);
+          roomTransLayer.play(() => startRoom(roomNum));
         });
       } else if (roomNum < ROOMS.length) {
-        startRoom(roomNum);
+        roomTransLayer.play(() => startRoom(roomNum));
       }
     }
 
@@ -985,6 +1010,7 @@ async function bootstrap() {
       mutationFx.clearAll();
       boss.reset();
       fx.reset();
+      arena.clearFloorScars(app.renderer);
       bullet.setCrownProfile(crownDef);
       bullet2.setCrownProfile(crownDef);
       bullet.recall();
@@ -1096,7 +1122,7 @@ async function bootstrap() {
     }
 
     function handleBossPhase2ReflectorsLock() {
-      arena.setLayout('arbiter_reflectors');
+      arena.setLayout('arbiter_mirror_pillars');
       const segs = arena.getActiveSegments();
       resolveCircleArenaSegments(player.state, segs);
       for (const bCtrl of getActiveBulletCtrls()) {
@@ -1104,6 +1130,10 @@ async function bootstrap() {
           resolveCircleArenaSegments(bCtrl.state, segs);
         }
       }
+    }
+
+    function handleBossDropPillars() {
+      arena.setLayout('arbiter_sanctum');
     }
 
     function triggerBossFinisherFlow(bx, by) {
@@ -1165,6 +1195,35 @@ async function bootstrap() {
       onBlink: () => audio.playBossBlink(),
       onReflectorWarning: () => audio.playSpawn(),
       onReflectorsLock: () => handleBossPhase2ReflectorsLock(),
+      onDropPillars: () => handleBossDropPillars(),
+      onGuardDeflect: (bx, by) => {
+        sparks.spawnBurst(bx, by, 0, 1, 14, COLORS.bronzeBevel, Math.PI * 2);
+        audio.playBossGuardDeflect();
+      },
+      onBlinkVolley: () => audio.playBossBlinkVolley(),
+      onChalkLineFire: (cl) => {
+        arena.stampBossScar(cl.x1, cl.y1, cl.x2, cl.y2, false, app.renderer);
+        audio.playLanceFire();
+      },
+      onCritHit: (label) => ui.showBannerToast(label),
+      onResetPlayerDash: () => player.resetDashCooldown(),
+      onExecuteReady: () => {
+        audio.playBossExecuteReady();
+        ui.showBannerToast('[ EXECUTE ]');
+      },
+      onExecuteConfirm: (bx, by) => {
+        arena.stampBossScar(bx, by, bx, by, true, app.renderer);
+        cutFrameLayer.trigger(bx, by, -Math.PI * 0.25, 'execute', 0.11);
+        audio.playBossExecuteSlash();
+        triggerCameraZoom(1.055);
+      },
+      onExecuteMiss: (bx, by) => {
+        sparks.spawnBurst(bx, by, 0, 1, 14, COLORS.tier3, Math.PI * 2);
+        const ang = Math.atan2(player.state.y - by, player.state.x - bx);
+        player.state.vx = Math.cos(ang) * 420;
+        player.state.vy = Math.sin(ang) * 420;
+        ui.showBannerToast('EXECUTE MISSED');
+      },
       onPhase3Enter: () => {
         music.setBossPhase(3);
         for (const bCtrl of getActiveBulletCtrls()) {
@@ -1622,6 +1681,47 @@ async function bootstrap() {
       print('Cleared all enemies with Round-End Immunity engaged.', 'ok');
     });
 
+    dbg.registerCommand('scar', 'scar <kill|beam|crater|clear>', 'Stamp or clear persistent floor ink scars', (args, { print }) => {
+      const mode = (args[0] || 'kill').toLowerCase();
+      if (mode === 'clear') {
+        arena.clearFloorScars(app.renderer);
+        print('Cleared floor ink scars.', 'ok');
+      } else if (mode === 'beam') {
+        arena.stampBeamScar(80, 260, 460, 720, app.renderer);
+        print('Stamped Lance beam scorch scar.', 'ok');
+      } else if (mode === 'crater') {
+        arena.stampCraterScar(270, 480, app.renderer);
+        print('Stamped Fracture crater scar.', 'ok');
+      } else {
+        arena.stampKillScar(270, 480, 1, -0.5, app.renderer);
+        print('Stamped kill ink scar.', 'ok');
+      }
+    });
+
+    dbg.registerCommand('cutframe', 'cutframe', 'Trigger B&W Manga Impact Cut-Frame', ({}, { print }) => {
+      cutFrameLayer.trigger(player.state.x, player.state.y, -Math.PI * 0.25, 'slash', 0.085);
+      audio.playCutFrame();
+      triggerCameraZoom(1.045);
+      print('Triggered B&W Impact Cut-Frame.', 'ok');
+    });
+
+    dbg.registerCommand('bossphase', 'bossphase <1|2|3>', 'Jump to Room 10 & set Arbiter phase', (args, { print }) => {
+      const p = Math.max(1, Math.min(3, parseInt(args[0] || '1', 10) || 1));
+      if (!boss.state.active) startRoom(9, true);
+      boss.enterPhase(p, bossCallbacks);
+      print(`Arbiter forced to Phase ${p}.`, 'ok');
+    });
+
+    dbg.registerCommand('bossexecute', 'bossexecute', 'Force Arbiter into STAGGER_EXECUTE', ({}, { print }) => {
+      if (!boss.state.active) startRoom(9, true);
+      boss.state.posture = 0;
+      boss.state.executeState = 'STAGGER_EXECUTE';
+      boss.state.executeTimer = 1.8;
+      player.resetDashCooldown();
+      bossCallbacks.onExecuteReady();
+      print('Arbiter entered STAGGER_EXECUTE (1.8s).', 'ok');
+    });
+
     // Boot directly into Live Brutalist Title Screen
     enterTitleState();
 
@@ -1767,6 +1867,8 @@ async function bootstrap() {
       const isChronoSlow = mutMgr.hasMutation('chrono_yank') && mutMgr.mutState.chronoActive;
       if (gameState === 'ROOM_CLEAR') {
         fx.setTargetTimeScale(0.55 * debugSpeedMult);
+      if (boss.state.active && boss.state.executeState === 'STAGGER_EXECUTE') {
+        fx.setTargetTimeScale(0.45 * debugSpeedMult);
       } else if (isChronoSlow) {
         fx.setTargetTimeScale(0.56 * debugSpeedMult);
       } else {
@@ -1952,7 +2054,7 @@ async function bootstrap() {
               player.state.dashParryWindow = 0;
             }
             grantUnlocksWithToast({ parryChain: player.state.parryChain });
-            bCtrl.redirectOnParry(redirectAngle, newTier, overrideSpeed);
+            bCtrl.redirectOnParry(redirectAngle, newTier, overrideSpeed, isManualDashParry);
             slowmoBudget = SLOWMO_CONFIG.maxBudget;
             addScore(50 * newTier, false);
 
@@ -1963,6 +2065,9 @@ async function bootstrap() {
             sparks.spawnBurst(b.x, b.y, dirX, dirY, 20, tierCfg.color, 1.8);
             fx.triggerParryImpact(b.x, b.y, isManualDashParry ? 3 : newTier, dirX, dirY);
             if (isManualDashParry) {
+              cutFrameLayer.trigger(b.x, b.y, redirectAngle, 'slash', 0.065);
+              audio.playCutFrame();
+              triggerCameraZoom(1.04);
               audio.playDashParry();
               addScore(150 * getScoreMultiplier(), true);
               ui.showBannerToast('DASH PARRY · RESET');
@@ -1997,6 +2102,7 @@ async function bootstrap() {
                   for (let k = 0; k < 6; k++) {
                     mutationFx.spawnGlassShard(pos.cx, pos.cy, (k / 6) * Math.PI * 2);
                   }
+                  arena.stampCraterScar(pos.cx, pos.cy, app.renderer);
                   sparks.spawnBurst(pos.cx, pos.cy, 0, -1, 16, COLORS.coreAccent, Math.PI * 2);
                   fx.triggerWallBounce(0, 1);
                   audio.playPillarShatter();
@@ -2030,6 +2136,8 @@ async function bootstrap() {
                   ? COLORS.hostileOrange
                   : TIER_CONFIG[b.tier].color;
                 arena.triggerWallFlash(wallX, wallY, seg, col);
+                arena.kickWallSegment(seg, b.tier);
+                if (b.tier >= 2) audio.playWallRecoil(b.tier);
                 sparks.spawnBurst(wallX, wallY, seg.nx, seg.ny, b.tier === 3 ? 12 : 9, col);
                 fx.triggerWallBounce(seg.nx, seg.ny);
                 audio.playBounce(b.tier);
@@ -2109,8 +2217,21 @@ async function bootstrap() {
 
         if (boss.state.active) {
           boss.update(simDt, elapsed, player.state, bullet, allSegments, bossCallbacks);
-          if (checkBossCleaveHit(boss.state, player.state)) {
+          if (
+            boss.state.executeState === 'STAGGER_EXECUTE' &&
+            player.state.dashTimer > 0 &&
+            Math.hypot(player.state.x - boss.state.x, player.state.y - boss.state.y) < boss.state.radius + 28
+          ) {
+            boss.confirmExecute(bossCallbacks);
+          }
+          if (!roomClearSafe && checkBossCleaveHit(boss.state, player.state)) {
             applyPlayerDamage({ label: 'ARBITER CLEAVE', x: player.state.x, y: boss.state.cleaveY });
+          }
+          if (!roomClearSafe && checkBossInkWaveHit(boss.state, player.state)) {
+            applyPlayerDamage({ label: 'CRESCENT WAVE', x: player.state.x, y: player.state.y });
+          }
+          if (!roomClearSafe && checkBossChalkLineHit(boss.state, player.state)) {
+            applyPlayerDamage({ label: 'CHALK LINE', x: player.state.x, y: player.state.y });
           }
         }
 
@@ -2123,7 +2244,10 @@ async function bootstrap() {
           }
           updateEnemyAI(e, enemies, player.state, bullet.state, allSegments, enemyDt, elapsed, {
             onLanceCharge: () => audio.playLanceCharge(),
-            onLanceFire: () => audio.playLanceFire(),
+            onLanceFire: () => {
+              audio.playLanceFire();
+              arena.stampBeamScar(e.x, e.y, e.beamEndX, e.beamEndY, app.renderer);
+            },
             onVexRelease: (_vex, angle, overrideSpeed) => {
               bullet.releaseFromVex(angle, overrideSpeed);
               audio.playFire();
@@ -2224,9 +2348,22 @@ async function bootstrap() {
         mutationFx.render(simDt, elapsed);
         arena.renderProps(simDt, elapsed);
         arena.updateWallFlashes(simDt);
+        arena.updateWallRecoil(rawDt);
         sparks.update(simDt);
         dustPool.update(simDt);
       }
+
+      cutFrameLayer.update(rawDt);
+      roomTransLayer.update(rawDt);
+
+      // Camera Micro-Zoom Punch & Soft Bullet Lead (zero lead on GAME_OVER)
+      cameraZoom += (1.0 - cameraZoom) * Math.min(1, 14 * rawDt);
+      if (Math.abs(cameraZoom - 1.0) < 0.0005) cameraZoom = 1.0;
+      worldContainer.scale.set(cameraZoom);
+      const refB = bullet.state.active ? bullet.state : (bullet2.state.active ? bullet2.state : null);
+      const leadX = gameState !== 'GAME_OVER' && refB ? Math.max(-8, Math.min(8, (refB.x - 270) * -0.032)) : 0;
+      const leadY = gameState !== 'GAME_OVER' && refB ? Math.max(-8, Math.min(8, (refB.y - 480) * -0.02)) : 0;
+      worldContainer.position.set(ARENA_WIDTH * 0.5 + leadX, ARENA_HEIGHT * 0.5 + leadY);
 
       dbg.renderHitboxes(player.state, bullet.state, enemies, allSegments, mutationFx, player.state.parryScale, boss.state, arena.getActiveGates(), []);
 

@@ -97,7 +97,7 @@ const RAW_LAYOUTS = {
   // Room 10 Boss Phase 1 (Open)
   arbiter_sanctum: [],
 
-  // Room 10 Boss Phase 2: Two 45-degree mid-arena reflector slabs
+  // Room 10 Boss Phase 2: Two 45-degree mid-arena reflector slabs / mirror pillars
   arbiter_reflectors: [
     ensureCCW([
       { x: 88, y: 455 },
@@ -110,6 +110,21 @@ const RAW_LAYOUTS = {
       { x: 468, y: 471 },
       { x: 420, y: 519 },
       { x: 404, y: 503 },
+    ]),
+  ],
+
+  arbiter_mirror_pillars: [
+    ensureCCW([
+      { x: 94, y: 455 },
+      { x: 142, y: 503 },
+      { x: 126, y: 519 },
+      { x: 78, y: 471 },
+    ]),
+    ensureCCW([
+      { x: 446, y: 455 },
+      { x: 462, y: 471 },
+      { x: 414, y: 519 },
+      { x: 398, y: 503 },
     ]),
   ],
 };

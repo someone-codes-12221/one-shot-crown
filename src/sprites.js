@@ -44,9 +44,10 @@ function createMatteGrainTexture() {
   return PIXI.Texture.from(canvas);
 }
 
-export function buildArenaContainer() {
+export function buildArenaContainer(renderer = null) {
   const container = new PIXI.Container();
   const polyFlat = flattenPoints(ARENA_POLYGON);
+  let storedRenderer = renderer;
 
   const outerWall = new PIXI.Graphics();
   outerWall.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill({ color: COLORS.wallOuter });
@@ -156,6 +157,128 @@ export function buildArenaContainer() {
     height: ARENA_HEIGHT,
   });
   floorContainer.addChild(grainSprite);
+
+  // Persistent Ink-Scar Floor RenderTexture (v1.4.0)
+  const floorRT = PIXI.RenderTexture.create({
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
+    resolution: Math.min(window.devicePixelRatio || 1, 2),
+  });
+  const floorScarSprite = new PIXI.Sprite(floorRT);
+  floorContainer.addChild(floorScarSprite);
+  const stampGfx = new PIXI.Graphics();
+  const emptyContainer = new PIXI.Container();
+
+  function clearFloorScars(r = null) {
+    const rend = r || storedRenderer;
+    if (!rend) return;
+    storedRenderer = rend;
+    try {
+      rend.render({ container: emptyContainer, target: floorRT, clear: true });
+    } catch { /* guard */ }
+  }
+
+  function stampToFloor(r = null) {
+    const rend = r || storedRenderer;
+    if (!rend) return;
+    storedRenderer = rend;
+    try {
+      rend.render({ container: stampGfx, target: floorRT, clear: false });
+    } catch { /* guard */ }
+  }
+
+  function stampKillScar(x, y, vx = 0, vy = 0, r = null) {
+    stampGfx.clear();
+    const speed = Math.hypot(vx, vy);
+    const angle = speed > 1 ? Math.atan2(vy, vx) : Math.random() * Math.PI * 2;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const px = -sin;
+    const py = cos;
+    const len = 34 + Math.random() * 20;
+    const wid = 7 + Math.random() * 4;
+    // Deep crimson/obsidian splatter streak
+    stampGfx
+      .poly([
+        x - cos * 6 + px * wid * 0.5, y - sin * 6 + py * wid * 0.5,
+        x + cos * len, y + sin * len,
+        x - cos * 6 - px * wid * 0.5, y - sin * 6 - py * wid * 0.5,
+      ])
+      .fill({ color: 0x050507, alpha: 0.28 });
+    stampGfx
+      .poly([
+        x + px * 3, y + py * 3,
+        x + cos * (len * 0.72), y + sin * (len * 0.72),
+        x - px * 3, y - py * 3,
+      ])
+      .fill({ color: COLORS.tier3, alpha: 0.18 });
+    // Chalk-white ink accent + 3 flecks
+    stampGfx
+      .moveTo(x - cos * 4, y - sin * 4)
+      .lineTo(x + cos * (len * 0.5), y + sin * (len * 0.5))
+      .stroke({ width: 1.4, color: COLORS.playerArmor, alpha: 0.14 });
+    for (let i = 0; i < 3; i++) {
+      const d = 14 + Math.random() * 26;
+      const spread = (Math.random() - 0.5) * 18;
+      const fx = x + cos * d + px * spread;
+      const fy = y + sin * d + py * spread;
+      stampGfx.circle(fx, fy, 1.5 + Math.random() * 2).fill({ color: 0x050507, alpha: 0.24 });
+    }
+    stampToFloor(r);
+  }
+
+  function stampBeamScar(x1, y1, x2, y2, r = null) {
+    stampGfx.clear();
+    stampGfx
+      .moveTo(x1, y1).lineTo(x2, y2)
+      .stroke({ width: 6, color: 0x030305, alpha: 0.26 });
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len * 3.2;
+    const ny = dx / len * 3.2;
+    stampGfx
+      .moveTo(x1 + nx, y1 + ny).lineTo(x2 + nx, y2 + ny)
+      .moveTo(x1 - nx, y1 - ny).lineTo(x2 - nx, y2 - ny)
+      .stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.08 });
+    stampToFloor(r);
+  }
+
+  function stampCraterScar(cx, cy, r = null) {
+    stampGfx.clear();
+    const radius = 34;
+    stampGfx.circle(cx, cy, radius).fill({ color: 0x050507, alpha: 0.26 });
+    stampGfx.circle(cx, cy, radius * 0.72).stroke({ width: 1.5, color: COLORS.coreAccent, alpha: 0.16 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI * 2) / 6 + (Math.random() - 0.5) * 0.3;
+      const len = radius * (0.85 + Math.random() * 0.5);
+      stampGfx
+        .moveTo(cx, cy)
+        .lineTo(cx + Math.cos(a) * len * 0.55 + Math.sin(a) * 4, cy + Math.sin(a) * len * 0.55 - Math.cos(a) * 4)
+        .lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len)
+        .stroke({ width: 1.6, color: 0x030305, alpha: 0.35 });
+    }
+    stampToFloor(r);
+  }
+
+  function stampBossScar(x1, y1, x2, y2, isBreak = false, r = null) {
+    stampGfx.clear();
+    if (isBreak) {
+      stampCraterScar(x1, y1, r);
+      return;
+    }
+    stampGfx
+      .moveTo(x1, y1).lineTo(x2, y2)
+      .stroke({ width: 7, color: 0x040406, alpha: 0.32 });
+    stampGfx
+      .moveTo(x1, y1).lineTo(x2, y2)
+      .stroke({ width: 2.2, color: COLORS.tier3, alpha: 0.22 });
+    stampGfx
+      .moveTo(x1, y1).lineTo(x2, y2)
+      .stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.14 });
+    stampToFloor(r);
+  }
+
   container.addChild(floorContainer);
 
   // Interior Obstacles Layer
@@ -163,8 +286,62 @@ export function buildArenaContainer() {
   container.addChild(obstaclesGfx);
 
   const innerRail = new PIXI.Graphics();
-  innerRail.poly(polyFlat).stroke({ width: 2, color: COLORS.wallEdge, alpha: 0.92 });
+  const wallRecoilState = WALL_SEGMENTS.map(() => ({ offset: 0, vel: 0, flash: 0 }));
+  let wallRecoilDirty = true;
+
+  function drawInnerRail() {
+    innerRail.clear();
+    for (let i = 0; i < WALL_SEGMENTS.length; i++) {
+      const seg = WALL_SEGMENTS[i];
+      const st = wallRecoilState[i];
+      const ox = -seg.nx * st.offset;
+      const oy = -seg.ny * st.offset;
+      innerRail
+        .moveTo(seg.ax + ox, seg.ay + oy)
+        .lineTo(seg.bx + ox, seg.by + oy)
+        .stroke({
+          width: st.flash > 0.1 ? 3 : 2,
+          color: st.flash > 0.3 ? COLORS.coreAccent : COLORS.wallEdge,
+          alpha: 0.92,
+        });
+    }
+  }
+  drawInnerRail();
   container.addChild(innerRail);
+
+  function kickWallSegment(seg, tier = 2) {
+    if (!seg || seg.isObstacle || seg.id < 0 || seg.id >= wallRecoilState.length) return;
+    if (tier < 2) return;
+    const st = wallRecoilState[seg.id];
+    st.vel += tier >= 3 ? 165 : 110;
+    st.flash = 1.0;
+    wallRecoilDirty = true;
+  }
+
+  function updateWallRecoil(dt) {
+    if (!wallRecoilDirty) return;
+    let anyActive = false;
+    for (let i = 0; i < wallRecoilState.length; i++) {
+      const st = wallRecoilState[i];
+      if (st.flash > 0) {
+        st.flash = Math.max(0, st.flash - dt * 6);
+        anyActive = true;
+      }
+      if (Math.abs(st.offset) > 0.01 || Math.abs(st.vel) > 0.2) {
+        const force = -520 * st.offset - 26 * st.vel;
+        st.vel += force * dt;
+        st.offset = Math.max(-2, Math.min(6, st.offset + st.vel * dt));
+        if (Math.abs(st.offset) < 0.03 && Math.abs(st.vel) < 0.5) {
+          st.offset = 0;
+          st.vel = 0;
+        } else {
+          anyActive = true;
+        }
+      }
+    }
+    drawInnerRail();
+    if (!anyActive) wallRecoilDirty = false;
+  }
 
   const flashContainer = new PIXI.Container();
   const wallFlashes = [];
@@ -342,6 +519,13 @@ export function buildArenaContainer() {
     getActivePillars: () => activePillars,
     triggerWallFlash,
     updateWallFlashes,
+    kickWallSegment,
+    updateWallRecoil,
+    clearFloorScars,
+    stampKillScar,
+    stampBeamScar,
+    stampCraterScar,
+    stampBossScar,
   };
 }
 
@@ -1033,8 +1217,16 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
 
     if (type === 'DART') {
       root.rotation = enemy.facing;
-      if (enemy.aiState === 'lunge') {
-        root.scale.set(1.3 * popScale, 0.78 * popScale);
+      if (enemy.aiState === 'windup') {
+        root.scale.set(0.78 * popScale, 1.24 * popScale);
+      } else if (enemy.aiState === 'lunge') {
+        root.scale.set(1.45 * popScale, 0.62 * popScale);
+        const tailX = enemy.x - Math.cos(enemy.facing) * 28;
+        const tailY = enemy.y - Math.sin(enemy.facing) * 28;
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(tailX, tailY)
+          .stroke({ width: 2.2, color: COLORS.tier3, alpha: 0.55 });
       } else {
         root.scale.set(popScale);
       }
@@ -1046,6 +1238,13 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
       root.rotation = enemy.facing;
       root.scale.set(popScale);
       shieldGroup.position.set(-enemy.shieldRecoil, 0);
+      if (enemy.shieldRecoil > 2) {
+        const fx = enemy.x + Math.cos(enemy.facing) * 18;
+        const fy = enemy.y + Math.sin(enemy.facing) * 18;
+        beamGfx
+          .circle(fx, fy, 4 + enemy.shieldRecoil * 0.6)
+          .stroke({ width: 1.4, color: COLORS.bronzeBevel, alpha: 0.75 });
+      }
     } else if (type === 'LANCE') {
       root.rotation = enemy.facing;
       root.scale.set(popScale);
@@ -1115,6 +1314,18 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
           .moveTo(enemy.x, enemy.y)
           .lineTo(endX, endY)
           .stroke({ width: 1.8, color: COLORS.hostileOrange, alpha: 0.78 });
+        // 4 dark-ink tether threads from Vex corners
+        const corners = [[-13, -13], [13, -13], [13, 13], [-13, 13]];
+        for (const [cxOff, cyOff] of corners) {
+          beamGfx
+            .moveTo(enemy.x + cxOff, enemy.y + cyOff)
+            .lineTo(enemy.x, enemy.y)
+            .stroke({ width: 1.8, color: 0x08090C, alpha: 0.85 });
+          beamGfx
+            .moveTo(enemy.x + cxOff, enemy.y + cyOff)
+            .lineTo(enemy.x, enemy.y)
+            .stroke({ width: 0.8, color: COLORS.hostileOrange, alpha: 0.7 });
+        }
       }
     }
 
@@ -1260,7 +1471,9 @@ export function createBulletRig() {
       const ny = tx;
 
       const t = i / (count - 1);
-      const wOuter = maxHalfOuter * t;
+      // Tier 3: serrated jagged calligraphic modulation
+      const jag = tier === 3 && !hostileToPlayer ? (i % 2 === 0 ? 1.24 : 0.72) : 1.0;
+      const wOuter = maxHalfOuter * t * jag;
       const wInner = maxHalfInner * t;
 
       leftOuter.push(p.x + nx * wOuter, p.y + ny * wOuter);
@@ -1270,9 +1483,73 @@ export function createBulletRig() {
       rightInner.unshift(p.x - nx * wInner, p.y - ny * wInner);
     }
 
+    if (tier === 2 && !hostileToPlayer) {
+      // Tier 2: Sharp metallic double-rail parallel streak + stark inner core
+      const railL = [];
+      const railR = [];
+      for (let i = 0; i < count; i++) {
+        const p = points[i];
+        const prev = points[Math.max(0, i - 1)];
+        const next = points[Math.min(count - 1, i + 1)];
+        let tx = next.x - prev.x;
+        let ty = next.y - prev.y;
+        const len = Math.hypot(tx, ty) || 1;
+        tx /= len;
+        ty /= len;
+        const nx = -ty;
+        const ny = tx;
+        const t = i / (count - 1);
+        const railOff = (maxHalfOuter * 0.85) * t;
+        railL.push(p.x + nx * railOff, p.y + ny * railOff);
+        railR.push(p.x - nx * railOff, p.y - ny * railOff);
+      }
+      if (railL.length >= 4) {
+        trailGfx.moveTo(railL[0], railL[1]);
+        for (let i = 2; i < railL.length; i += 2) trailGfx.lineTo(railL[i], railL[i + 1]);
+        trailGfx.moveTo(railR[0], railR[1]);
+        for (let i = 2; i < railR.length; i += 2) trailGfx.lineTo(railR[i], railR[i + 1]);
+        trailGfx.stroke({ width: 2.2, color: COLORS.tier2, alpha: 0.88 });
+      }
+      trailGfx
+        .poly(leftInner.concat(rightInner))
+        .fill({ color: COLORS.bulletCore, alpha: 0.96 });
+      return;
+    }
+
+    if (tier === 3 && !hostileToPlayer) {
+      // Tier 3: Jagged crimson ink splatter + dark ink spine + torn speedline wisps
+      trailGfx
+        .poly(leftOuter.concat(rightOuter))
+        .fill({ color: trailCol, alpha: 0.84 })
+        .stroke({ width: 1.4, color: 0x08090C, alpha: 0.85 });
+      trailGfx
+        .poly(leftInner.concat(rightInner))
+        .fill({ color: COLORS.bulletCore, alpha: 0.98 });
+      if (count >= 6) {
+        const head = points[count - 1];
+        const mid = points[Math.max(0, count - 5)];
+        const dx = head.x - mid.x;
+        const dy = head.y - mid.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+        const nx = -uy;
+        const ny = ux;
+        for (const side of [-1, 1]) {
+          const sx = head.x - ux * 8 + nx * side * 9;
+          const sy = head.y - uy * 8 + ny * side * 9;
+          trailGfx
+            .moveTo(sx, sy)
+            .lineTo(sx - ux * 22 + nx * side * 3, sy - uy * 22 + ny * side * 3)
+            .stroke({ width: 1.5, color: COLORS.tier3, alpha: 0.72 });
+        }
+      }
+      return;
+    }
+
     trailGfx
       .poly(leftOuter.concat(rightOuter))
-      .fill({ color: trailCol, alpha: tier === 1 && !hostileToPlayer ? 0.52 : 0.72 });
+      .fill({ color: trailCol, alpha: tier === 1 && !hostileToPlayer ? 0.45 : 0.72 });
     trailGfx
       .poly(leftInner.concat(rightInner))
       .fill({ color: COLORS.bulletCore, alpha: 0.94 });
@@ -1490,6 +1767,176 @@ export function createAimLaser(parentContainer) {
   return {
     update,
   };
+}
+
+export function createCutFrameLayer(parentContainer) {
+  const gfx = new PIXI.Graphics();
+  gfx.visible = false;
+  parentContainer.addChild(gfx);
+
+  let timer = 0;
+  let maxDur = 0.065;
+  let targetX = ARENA_WIDTH * 0.5;
+  let targetY = ARENA_HEIGHT * 0.5;
+  let slashAngle = -Math.PI * 0.25;
+  let cutStyle = 'slash';
+
+  function trigger(x, y, angle = -Math.PI * 0.25, style = 'slash', duration = 0.065) {
+    targetX = x;
+    targetY = y;
+    slashAngle = angle;
+    cutStyle = style;
+    maxDur = Math.max(0.03, duration);
+    timer = maxDur;
+    gfx.visible = true;
+  }
+
+  function update(dt) {
+    if (timer <= 0) {
+      if (gfx.visible) {
+        gfx.clear();
+        gfx.visible = false;
+      }
+      return;
+    }
+    timer = Math.max(0, timer - dt);
+    const p = 1 - timer / maxDur;
+    gfx.clear();
+
+    const invertPhase = p < 0.45;
+    const bgCol = invertPhase ? COLORS.playerArmor : 0x08090C;
+    const lineCol = invertPhase ? 0x08090C : COLORS.playerArmor;
+    const accentCol = cutStyle === 'execute' ? COLORS.tier3 : COLORS.coreAccent;
+
+    // Subtle high-contrast vignette bars along edges
+    gfx.rect(0, 0, ARENA_WIDTH, 18).fill({ color: bgCol, alpha: 0.85 });
+    gfx.rect(0, ARENA_HEIGHT - 18, ARENA_WIDTH, 18).fill({ color: bgCol, alpha: 0.85 });
+    gfx.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill({ color: bgCol, alpha: invertPhase ? 0.18 : 0.12 });
+
+    // 28 radial B&W manga speedlines stabbing inward toward (targetX, targetY)
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2 + (i % 2) * 0.04;
+      const innerR = 68 + (i % 3) * 28;
+      const outerR = 620;
+      const x0 = targetX + Math.cos(a) * outerR;
+      const y0 = targetY + Math.sin(a) * outerR;
+      const x1 = targetX + Math.cos(a) * innerR;
+      const y1 = targetY + Math.sin(a) * innerR;
+      gfx
+        .moveTo(x0, y0)
+        .lineTo(x1, y1)
+        .stroke({ width: i % 4 === 0 ? 3.2 : 1.6, color: i % 3 === 0 ? accentCol : lineCol, alpha: 0.82 });
+    }
+
+    // 620px tapered diagonal ink slash through (targetX, targetY)
+    const cos = Math.cos(slashAngle);
+    const sin = Math.sin(slashAngle);
+    const px = -sin;
+    const py = cos;
+    const halfLen = 310;
+    const halfThick = (cutStyle === 'execute' ? 18 : 12) * (1 - p * 0.6);
+
+    gfx
+      .poly([
+        targetX - cos * halfLen, targetY - sin * halfLen,
+        targetX + px * halfThick, targetY + py * halfThick,
+        targetX + cos * halfLen, targetY + sin * halfLen,
+        targetX - px * halfThick, targetY - py * halfThick,
+      ])
+      .fill({ color: lineCol, alpha: 0.96 })
+      .stroke({ width: 2, color: accentCol, alpha: 0.9 });
+
+    if (timer <= 0) {
+      gfx.clear();
+      gfx.visible = false;
+    }
+  }
+
+  function reset() {
+    timer = 0;
+    gfx.clear();
+    gfx.visible = false;
+  }
+
+  return { trigger, update, reset };
+}
+
+export function createRoomTransitionLayer(parentContainer) {
+  const gfx = new PIXI.Graphics();
+  gfx.visible = false;
+  parentContainer.addChild(gfx);
+
+  let active = false;
+  let timer = 0;
+  let swapped = false;
+  let swapCallback = null;
+
+  function play(onSwap) {
+    active = true;
+    timer = 0;
+    swapped = false;
+    swapCallback = onSwap;
+    gfx.visible = true;
+  }
+
+  function update(dt) {
+    if (!active) return;
+    timer += dt;
+    gfx.clear();
+
+    const half = 0.09; // 90ms in + 90ms out = 180ms total
+    if (timer >= half && !swapped) {
+      swapped = true;
+      swapCallback?.();
+      swapCallback = null;
+    }
+
+    if (timer >= half * 2) {
+      active = false;
+      gfx.clear();
+      gfx.visible = false;
+      return;
+    }
+
+    const inPhase = timer < half;
+    const p = inPhase ? timer / half : 1 - (timer - half) / half;
+    const skew = 115; // ~-12deg slant across 960 height
+
+    for (let i = 0; i < 3; i++) {
+      const yTop = i * (ARENA_HEIGHT / 3) - 4;
+      const h = ARENA_HEIGHT / 3 + 8;
+      const dir = i % 2 === 0 ? 1 : -1;
+      const sweepW = (ARENA_WIDTH + skew * 2) * p;
+      const xStart = dir > 0 ? -skew : ARENA_WIDTH + skew - sweepW;
+      const xEnd = xStart + sweepW;
+
+      gfx
+        .poly([
+          xStart, yTop,
+          xEnd, yTop,
+          xEnd - skew * 0.4, yTop + h,
+          xStart - skew * 0.4, yTop + h,
+        ])
+        .fill({ color: 0x08090C, alpha: 0.98 });
+
+      const leadX = dir > 0 ? xEnd : xStart;
+      gfx
+        .moveTo(leadX, yTop)
+        .lineTo(leadX - skew * 0.4, yTop + h)
+        .stroke({ width: 2.2, color: COLORS.playerArmor, alpha: 0.9 });
+    }
+  }
+
+  function reset() {
+    active = false;
+    timer = 0;
+    swapped = false;
+    swapCallback = null;
+    gfx.clear();
+    gfx.visible = false;
+  }
+
+  return { play, update, reset };
 }
 
 /**
@@ -1990,4 +2437,174 @@ export function createJoystickVisual(parentContainer) {
   return {
     update,
   };
+}
+
+export function createCutFrameLayer(parentContainer) {
+  const gfx = new PIXI.Graphics();
+  gfx.visible = false;
+  parentContainer.addChild(gfx);
+
+  let timer = 0;
+  let maxDur = 0.065;
+  let targetX = ARENA_WIDTH * 0.5;
+  let targetY = ARENA_HEIGHT * 0.5;
+  let slashAngle = -Math.PI * 0.25;
+  let cutStyle = 'slash';
+
+  function trigger(x, y, angle = -Math.PI * 0.25, style = 'slash', duration = 0.065) {
+    targetX = x;
+    targetY = y;
+    slashAngle = angle;
+    cutStyle = style;
+    maxDur = Math.max(0.03, duration);
+    timer = maxDur;
+    gfx.visible = true;
+  }
+
+  function update(dt) {
+    if (timer <= 0) {
+      if (gfx.visible) {
+        gfx.clear();
+        gfx.visible = false;
+      }
+      return;
+    }
+    timer = Math.max(0, timer - dt);
+    const p = 1 - timer / maxDur;
+    gfx.clear();
+
+    const invertPhase = p < 0.45;
+    const bgCol = invertPhase ? COLORS.playerArmor : 0x08090C;
+    const lineCol = invertPhase ? 0x08090C : COLORS.playerArmor;
+    const accentCol = cutStyle === 'execute' ? COLORS.tier3 : COLORS.coreAccent;
+
+    // Subtle high-contrast vignette bars along edges
+    gfx.rect(0, 0, ARENA_WIDTH, 18).fill({ color: bgCol, alpha: 0.85 });
+    gfx.rect(0, ARENA_HEIGHT - 18, ARENA_WIDTH, 18).fill({ color: bgCol, alpha: 0.85 });
+    gfx.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill({ color: bgCol, alpha: invertPhase ? 0.18 : 0.12 });
+
+    // 28 radial B&W manga speedlines stabbing inward toward (targetX, targetY)
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2 + (i % 2) * 0.04;
+      const innerR = 68 + (i % 3) * 28;
+      const outerR = 620;
+      const x0 = targetX + Math.cos(a) * outerR;
+      const y0 = targetY + Math.sin(a) * outerR;
+      const x1 = targetX + Math.cos(a) * innerR;
+      const y1 = targetY + Math.sin(a) * innerR;
+      gfx
+        .moveTo(x0, y0)
+        .lineTo(x1, y1)
+        .stroke({ width: i % 4 === 0 ? 3.2 : 1.6, color: i % 3 === 0 ? accentCol : lineCol, alpha: 0.82 });
+    }
+
+    // 620px tapered diagonal ink slash through (targetX, targetY)
+    const cos = Math.cos(slashAngle);
+    const sin = Math.sin(slashAngle);
+    const px = -sin;
+    const py = cos;
+    const halfLen = 310;
+    const halfThick = (cutStyle === 'execute' ? 18 : 12) * (1 - p * 0.6);
+
+    gfx
+      .poly([
+        targetX - cos * halfLen, targetY - sin * halfLen,
+        targetX + px * halfThick, targetY + py * halfThick,
+        targetX + cos * halfLen, targetY + sin * halfLen,
+        targetX - px * halfThick, targetY - py * halfThick,
+      ])
+      .fill({ color: lineCol, alpha: 0.96 })
+      .stroke({ width: 2, color: accentCol, alpha: 0.9 });
+
+    if (timer <= 0) {
+      gfx.clear();
+      gfx.visible = false;
+    }
+  }
+
+  function reset() {
+    timer = 0;
+    gfx.clear();
+    gfx.visible = false;
+  }
+
+  return { trigger, update, reset };
+}
+
+export function createRoomTransitionLayer(parentContainer) {
+  const gfx = new PIXI.Graphics();
+  gfx.visible = false;
+  parentContainer.addChild(gfx);
+
+  let active = false;
+  let timer = 0;
+  let swapped = false;
+  let swapCallback = null;
+
+  function play(onSwap) {
+    active = true;
+    timer = 0;
+    swapped = false;
+    swapCallback = onSwap;
+    gfx.visible = true;
+  }
+
+  function update(dt) {
+    if (!active) return;
+    timer += dt;
+    gfx.clear();
+
+    const half = 0.09; // 90ms in + 90ms out = 180ms total
+    if (timer >= half && !swapped) {
+      swapped = true;
+      swapCallback?.();
+      swapCallback = null;
+    }
+
+    if (timer >= half * 2) {
+      active = false;
+      gfx.clear();
+      gfx.visible = false;
+      return;
+    }
+
+    const inPhase = timer < half;
+    const p = inPhase ? timer / half : 1 - (timer - half) / half;
+    const skew = 115; // ~-12deg slant across 960 height
+
+    for (let i = 0; i < 3; i++) {
+      const yTop = i * (ARENA_HEIGHT / 3) - 4;
+      const h = ARENA_HEIGHT / 3 + 8;
+      const dir = i % 2 === 0 ? 1 : -1;
+      const sweepW = (ARENA_WIDTH + skew * 2) * p;
+      const xStart = dir > 0 ? -skew : ARENA_WIDTH + skew - sweepW;
+      const xEnd = xStart + sweepW;
+
+      gfx
+        .poly([
+          xStart, yTop,
+          xEnd, yTop,
+          xEnd - skew * 0.4, yTop + h,
+          xStart - skew * 0.4, yTop + h,
+        ])
+        .fill({ color: 0x08090C, alpha: 0.98 });
+
+      const leadX = dir > 0 ? xEnd : xStart;
+      gfx
+        .moveTo(leadX, yTop)
+        .lineTo(leadX - skew * 0.4, yTop + h)
+        .stroke({ width: 2.2, color: COLORS.playerArmor, alpha: 0.9 });
+    }
+  }
+
+  function reset() {
+    active = false;
+    timer = 0;
+    swapped = false;
+    swapCallback = null;
+    gfx.clear();
+    gfx.visible = false;
+  }
+
+  return { play, update, reset };
 }

@@ -28,6 +28,9 @@ export function createPlayer(rig, dustPool) {
     moveDirX: 0,
     moveDirY: -1,
     moveAngle: -Math.PI / 2,
+    diagGraceTimer: 0,
+    lastDiagAngle: -Math.PI / 2,
+    wasDiagInput: false,
     hp: PLAYER_CONFIG.maxHp,
     maxHp: PLAYER_CONFIG.maxHp,
     crownId: 'iron',
@@ -88,6 +91,8 @@ export function createPlayer(rig, dustPool) {
     player.isLoaded = false;
     player.recoilOffset = PLAYER_CONFIG.recoilKick;
     player.muzzleFlashAlpha = 1.0;
+    player.lungeScaleX = 0.84;
+    player.lungeScaleY = 1.18;
   }
 
   function reloadForRoom() {
@@ -107,6 +112,8 @@ export function createPlayer(rig, dustPool) {
     player.moveDirX = 0;
     player.moveDirY = -1;
     player.moveAngle = -Math.PI / 2;
+    player.diagGraceTimer = 0;
+    player.wasDiagInput = false;
   }
 
   function startPhaseDash(angle, hasBladePhase = false) {
@@ -171,6 +178,8 @@ export function createPlayer(rig, dustPool) {
     player.moveDirX = 0;
     player.moveDirY = -1;
     player.moveAngle = -Math.PI / 2;
+    player.diagGraceTimer = 0;
+    player.wasDiagInput = false;
     rig.root.visible = true;
     rig.root.alpha = 1;
     rig.cloakGfx.visible = true;
@@ -331,15 +340,28 @@ export function createPlayer(rig, dustPool) {
       player.y += player.parryDashVy * dt;
     } else {
       const effSpeed = PLAYER_CONFIG.speed * player.moveSpeedMult * player.crownMoveSpeedMult;
-      const targetVx = input.moveX * effSpeed;
-      const targetVy = input.moveY * effSpeed;
-      const blend = 1 - Math.exp(-PLAYER_CONFIG.accel * dt);
-      player.vx += (targetVx - player.vx) * blend;
-      player.vy += (targetVy - player.vy) * blend;
-
-      if (Math.abs(input.moveX) < 0.01 && Math.hypot(player.vx, player.vy) < 4) {
-        player.vx = 0;
-        player.vy = 0;
+      const inputMag = Math.hypot(input.moveX, input.moveY);
+      if (inputMag > 0.05) {
+        const inX = input.moveX / inputMag;
+        const inY = input.moveY / inputMag;
+        // Instant counter-strafe zeroing when reversing direction
+        if (player.vx * inX + player.vy * inY < 0) {
+          player.vx = 0;
+          player.vy = 0;
+        }
+        const targetVx = input.moveX * effSpeed;
+        const targetVy = input.moveY * effSpeed;
+        const accelBlend = 1 - Math.exp(-55 * dt);
+        player.vx += (targetVx - player.vx) * accelBlend;
+        player.vy += (targetVy - player.vy) * accelBlend;
+      } else {
+        const stopBlend = 1 - Math.exp(-42 * dt);
+        player.vx += (0 - player.vx) * stopBlend;
+        player.vy += (0 - player.vy) * stopBlend;
+        if (Math.hypot(player.vx, player.vy) < 12) {
+          player.vx = 0;
+          player.vy = 0;
+        }
       }
 
       player.x += player.vx * dt;
@@ -348,15 +370,31 @@ export function createPlayer(rig, dustPool) {
     resolveCircleArenaSegments(player, allSegments);
 
     const speed = Math.hypot(player.vx, player.vy);
-    if (speed > 18) {
-      const nvx = player.vx / speed;
-      const nvy = player.vy / speed;
-      const dirBlend = Math.min(1, 16 * dt);
-      player.moveDirX += (nvx - player.moveDirX) * dirBlend;
-      player.moveDirY += (nvy - player.moveDirY) * dirBlend;
-      const len = Math.hypot(player.moveDirX, player.moveDirY) || 1;
-      player.moveDirX /= len;
-      player.moveDirY /= len;
+    const inputMag = Math.hypot(input.moveX, input.moveY);
+    if (player.diagGraceTimer > 0) {
+      player.diagGraceTimer = Math.max(0, player.diagGraceTimer - dt);
+    }
+    if (inputMag > 0.05) {
+      const isDiag = Math.abs(input.moveX) > 0.25 && Math.abs(input.moveY) > 0.25;
+      const rawAngle = Math.atan2(input.moveY, input.moveX);
+      if (isDiag) {
+        player.wasDiagInput = true;
+        player.lastDiagAngle = rawAngle;
+        player.diagGraceTimer = 0.04;
+        player.moveAngle = rawAngle;
+      } else if (player.wasDiagInput && player.diagGraceTimer > 0) {
+        // Hold 40ms diagonal-release grace so lifting one key on a diagonal doesn't snap off
+        player.moveAngle = player.lastDiagAngle;
+      } else {
+        player.wasDiagInput = false;
+        player.moveAngle = rawAngle;
+      }
+      player.moveDirX = Math.cos(player.moveAngle);
+      player.moveDirY = Math.sin(player.moveAngle);
+    } else if (speed > 18) {
+      player.wasDiagInput = false;
+      player.moveDirX = player.vx / speed;
+      player.moveDirY = player.vy / speed;
       player.moveAngle = Math.atan2(player.moveDirY, player.moveDirX);
     }
 
@@ -393,7 +431,7 @@ export function createPlayer(rig, dustPool) {
       player.muzzleFlashAlpha = Math.max(0, player.muzzleFlashAlpha - dt * 16);
     }
 
-    const lungeBlend = 1 - Math.exp(-20 * dt);
+    const lungeBlend = 1 - Math.exp(-24 * dt);
     player.lungeScaleX += (1 - player.lungeScaleX) * lungeBlend;
     player.lungeScaleY += (1 - player.lungeScaleY) * lungeBlend;
     player.parryRingPulse += (1 - player.parryRingPulse) * (1 - Math.exp(-14 * dt));
@@ -434,11 +472,15 @@ export function createPlayer(rig, dustPool) {
     const bankRoll = Math.max(-0.08, Math.min(0.08, strafeNorm * 0.08));
 
     rig.upperBody.position.set(velOffsetX, velOffsetY);
-    rig.upperBody.rotation = player.facingAngle + bankRoll;
-    rig.upperBody.scale.set(
-      player.lungeScaleX * (1 - player.recoilOffset * 0.015),
-      player.lungeScaleY * (1 - speedRatio * 0.02)
-    );
+    rig.upperBody.rotation = player.dashTimer > 0 ? player.dashAngle : (player.facingAngle + bankRoll);
+    if (player.dashTimer > 0) {
+      rig.upperBody.scale.set(1.38, 0.68);
+    } else {
+      rig.upperBody.scale.set(
+        player.lungeScaleX * (1 - player.recoilOffset * 0.015),
+        player.lungeScaleY * (1 - speedRatio * 0.02)
+      );
+    }
 
     const targetLagX = Math.max(-4, Math.min(4, -player.vx * 0.014));
     const targetLagY = Math.max(-4, Math.min(4, -player.vy * 0.014));
@@ -545,6 +587,9 @@ export function createBullet(rig, sparkPool) {
     radius: BULLET_CONFIG.radius,
     speed: TIER_CONFIG[1].speed,
     bounces: 0,
+    bouncesSinceParry: 0,
+    isDashParried: false,
+    isBlinkVolley: false,
     parryGraceTimer: 0,
     squashTimer: 0,
     emberTimer: 0,
@@ -639,6 +684,9 @@ export function createBullet(rig, sparkPool) {
     bullet.vx = Math.cos(angle) * bullet.speed;
     bullet.vy = Math.sin(angle) * bullet.speed;
     bullet.bounces = 0;
+    bullet.bouncesSinceParry = 0;
+    bullet.isDashParried = false;
+    bullet.isBlinkVolley = false;
     bullet.parryGraceTimer = 0;
     bullet.squashTimer = 0;
     bullet.emberTimer = 0;
@@ -649,11 +697,14 @@ export function createBullet(rig, sparkPool) {
     rig.trailGfx.visible = true;
   }
 
-  function redirectOnParry(angle, newTier, overrideSpeed = null) {
+  function redirectOnParry(angle, newTier, overrideSpeed = null, isDashParry = false) {
     bullet.wasParriedThisFlight = true;
     bullet.hostileToPlayer = false;
     bullet.hostileBounces = 0;
     bullet.volatileBounces = 0;
+    bullet.bouncesSinceParry = 0;
+    bullet.isDashParried = !!isDashParry;
+    bullet.isBlinkVolley = false;
     bullet.capturedBy = null;
     bullet.tier = Math.max(1, Math.min(3, newTier));
     const base = overrideSpeed !== null
@@ -668,9 +719,12 @@ export function createBullet(rig, sparkPool) {
     applyScale();
   }
 
-  function redirectHostile(angle, speed) {
+  function redirectHostile(angle, speed, isBlinkVolley = false) {
     bullet.hostileToPlayer = true;
     bullet.hostileBounces = 0;
+    bullet.bouncesSinceParry = 0;
+    bullet.isDashParried = false;
+    bullet.isBlinkVolley = !!isBlinkVolley;
     bullet.capturedBy = null;
     bullet.speed = speed;
     bullet.vx = Math.cos(angle) * bullet.speed;
@@ -732,6 +786,9 @@ export function createBullet(rig, sparkPool) {
     bullet.hostileToPlayer = false;
     bullet.hostileBounces = 0;
     bullet.safeClear = false;
+    bullet.bouncesSinceParry = 0;
+    bullet.isDashParried = false;
+    bullet.isBlinkVolley = false;
     bullet.capturedBy = null;
     bullet.trail = [];
     resetRoomModifiers();
