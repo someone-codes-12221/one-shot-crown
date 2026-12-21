@@ -36,6 +36,15 @@ export function createPlayer(rig, dustPool) {
     parryDashTimer: 0,
     parryDashVx: 0,
     parryDashVy: 0,
+    dashTimer: 0,
+    dashCooldown: 0,
+    dashMaxCooldown: 3.5,
+    dashParryWindow: 0,
+    dashAngle: -Math.PI / 2,
+    dashReadyFlashTimer: 0,
+    dashTrail: [],
+    parryBufferTimer: 0,
+    lockedTargetAngle: null,
     grappleArmorTimer: 0,
     grappleArmorCd: 0,
     wasGrappling: false,
@@ -88,9 +97,32 @@ export function createPlayer(rig, dustPool) {
     player.parryCooldownTimer = 0;
     player.slashTimer = 0;
     player.parryDashTimer = 0;
+    player.dashTimer = 0;
+    player.dashCooldown = 0;
+    player.dashParryWindow = 0;
+    player.dashReadyFlashTimer = 0;
+    player.dashTrail = [];
+    player.parryBufferTimer = 0;
+    player.lockedTargetAngle = null;
     player.moveDirX = 0;
     player.moveDirY = -1;
     player.moveAngle = -Math.PI / 2;
+  }
+
+  function startPhaseDash(angle, hasBladePhase = false) {
+    if (!player.alive || player.dashCooldown > 0 || player.dashTimer > 0) return false;
+    player.dashTimer = 0.18;
+    player.dashMaxCooldown = hasBladePhase ? 3.5 * 0.75 : 3.5;
+    player.dashCooldown = player.dashMaxCooldown;
+    player.dashParryWindow = hasBladePhase ? 0.14 : 0.11;
+    player.dashAngle = angle;
+    player.dashTrail = [{ x: player.x, y: player.y, angle: player.facingAngle, life: 0.18 }];
+    return true;
+  }
+
+  function resetDashCooldown() {
+    player.dashCooldown = 0;
+    player.dashReadyFlashTimer = 0.18;
   }
 
   function resetRun(crownDef = null, activeDecrees = []) {
@@ -112,6 +144,14 @@ export function createPlayer(rig, dustPool) {
     player.grappleArmorCd = 0;
     player.wasGrappling = false;
     player.parryDashTimer = 0;
+    player.dashTimer = 0;
+    player.dashCooldown = 0;
+    player.dashMaxCooldown = 3.5;
+    player.dashParryWindow = 0;
+    player.dashReadyFlashTimer = 0;
+    player.dashTrail = [];
+    player.parryBufferTimer = 0;
+    player.lockedTargetAngle = null;
     player.parryScale = 1.0;
     player.moveSpeedMult = 1.0;
     player.invulnTimer = 0;
@@ -143,7 +183,7 @@ export function createPlayer(rig, dustPool) {
   }
 
   function takeDamage() {
-    if (!player.alive || player.invulnTimer > 0 || player.godMode || player.grappleArmorTimer > 0) return false;
+    if (!player.alive || player.invulnTimer > 0 || player.godMode || player.grappleArmorTimer > 0 || player.dashTimer > 0) return false;
     player.hp = Math.max(0, player.hp - 1);
     player.invulnTimer = PLAYER_CONFIG.invulnDuration;
     if (player.hp <= 0) {
@@ -250,8 +290,42 @@ export function createPlayer(rig, dustPool) {
     if (player.slashTimer > 0) {
       player.slashTimer = Math.max(0, player.slashTimer - dt);
     }
+    if (player.parryBufferTimer > 0) {
+      player.parryBufferTimer = Math.max(0, player.parryBufferTimer - dt);
+    }
+    if (player.dashParryWindow > 0) {
+      player.dashParryWindow = Math.max(0, player.dashParryWindow - dt);
+    }
+    if (player.dashReadyFlashTimer > 0) {
+      player.dashReadyFlashTimer = Math.max(0, player.dashReadyFlashTimer - dt);
+    }
+    if (player.dashCooldown > 0) {
+      player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+      if (player.dashCooldown === 0) {
+        player.dashReadyFlashTimer = 0.18;
+      }
+    }
 
-    if (player.parryDashTimer > 0) {
+    for (let i = player.dashTrail.length - 1; i >= 0; i--) {
+      player.dashTrail[i].life -= dt;
+      if (player.dashTrail[i].life <= 0) player.dashTrail.splice(i, 1);
+    }
+
+    if (player.dashTimer > 0) {
+      player.dashTimer = Math.max(0, player.dashTimer - dt);
+      const taper = player.dashTimer < 0.04 ? (player.dashTimer / 0.04) * 0.5 + 0.5 : 1.0;
+      const dSpeed = 760 * taper;
+      player.vx = Math.cos(player.dashAngle) * dSpeed;
+      player.vy = Math.sin(player.dashAngle) * dSpeed;
+      player.x += player.vx * dt;
+      player.y += player.vy * dt;
+      if (player.dashTrail.length < 4) {
+        const last = player.dashTrail[player.dashTrail.length - 1];
+        if (!last || Math.hypot(player.x - last.x, player.y - last.y) >= 18) {
+          player.dashTrail.push({ x: player.x, y: player.y, angle: player.facingAngle, life: 0.16 });
+        }
+      }
+    } else if (player.parryDashTimer > 0) {
       player.parryDashTimer = Math.max(0, player.parryDashTimer - dt);
       player.x += player.parryDashVx * dt;
       player.y += player.parryDashVy * dt;
@@ -337,8 +411,18 @@ export function createPlayer(rig, dustPool) {
     const parryReady = !player.isLoaded && primaryRef && primaryRef.active && !primaryRef.capturedBy &&
       distToBullet <= PARRY_CONFIG.catchRadius * player.parryScale;
 
-    rig.drawRings(dangerWarning, player.parryRingPulse, player.parryScale, player.moveAngle, !player.isLoaded, parryReady);
+    const tickAngle = player.lockedTargetAngle !== null ? player.lockedTargetAngle : player.moveAngle;
+    rig.drawRings(dangerWarning, player.parryRingPulse, player.parryScale, tickAngle, !player.isLoaded, parryReady);
     rig.parryRing.rotation = elapsed * 0.35;
+    rig.renderPhaseDash(
+      player.x,
+      player.y,
+      player.dashTimer > 0,
+      player.dashCooldown,
+      player.dashMaxCooldown,
+      player.dashReadyFlashTimer,
+      player.dashTrail
+    );
 
     const speedRatio = Math.min(1, speed / PLAYER_CONFIG.speed);
     const velOffsetX = speed > 5 ? (player.vx / PLAYER_CONFIG.speed) * 2.5 : 0;
@@ -424,6 +508,8 @@ export function createPlayer(rig, dustPool) {
     getMuzzlePosition,
     triggerFireRecoil,
     reloadForRoom,
+    startPhaseDash,
+    resetDashCooldown,
     resetRun,
     takeDamage,
     startParrySlash,
@@ -450,6 +536,7 @@ export function createBullet(rig, sparkPool) {
     hostileToPlayer: false,
     hostileBounces: 0,
     volatileBounces: 0,
+    safeClear: false,
     capturedBy: null,
     x: 0,
     y: 0,
@@ -543,6 +630,7 @@ export function createBullet(rig, sparkPool) {
     bullet.hostileToPlayer = false;
     bullet.hostileBounces = 0;
     bullet.volatileBounces = 0;
+    bullet.safeClear = false;
     bullet.gateCooldown = 0;
     bullet.capturedBy = null;
     bullet.speed = getEffectiveSpeed(bullet.tier);
@@ -643,6 +731,7 @@ export function createBullet(rig, sparkPool) {
     bullet.wasParriedThisFlight = false;
     bullet.hostileToPlayer = false;
     bullet.hostileBounces = 0;
+    bullet.safeClear = false;
     bullet.capturedBy = null;
     bullet.trail = [];
     resetRoomModifiers();

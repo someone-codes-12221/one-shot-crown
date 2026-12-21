@@ -14,11 +14,16 @@ export function createDebugConsole(overlayContainer, onToggleCallback) {
   hitboxGfx.visible = false;
   overlayContainer.addChild(hitboxGfx);
 
+  const aimDebugGfx = new PIXI.Graphics();
+  aimDebugGfx.visible = false;
+  overlayContainer.addChild(aimDebugGfx);
+
   const commands = new Map();
   const history = [];
   let historyIdx = -1;
   let isOpen = false;
   let showHitboxes = false;
+  let showAimDebug = false;
 
   function print(text, type = 'info') {
     if (!logEl) return;
@@ -83,6 +88,45 @@ export function createDebugConsole(overlayContainer, onToggleCallback) {
     hitboxGfx.visible = showHitboxes;
     if (!showHitboxes) hitboxGfx.clear();
     return showHitboxes;
+  }
+
+  function toggleAimDebug() {
+    showAimDebug = !showAimDebug;
+    aimDebugGfx.visible = showAimDebug;
+    if (!showAimDebug) aimDebugGfx.clear();
+    return showAimDebug;
+  }
+
+  function renderAimDebug(player, lockTarget) {
+    if (!showAimDebug || !player?.alive) return;
+    aimDebugGfx.clear();
+    const ang = player.moveAngle ?? -Math.PI / 2;
+    const len = 360;
+    // +/- 26 deg (0.45 rad) Sniper Cone
+    aimDebugGfx
+      .moveTo(player.x, player.y)
+      .lineTo(player.x + Math.cos(ang - 0.45) * len, player.y + Math.sin(ang - 0.45) * len)
+      .moveTo(player.x, player.y)
+      .lineTo(player.x + Math.cos(ang + 0.45) * len, player.y + Math.sin(ang + 0.45) * len)
+      .stroke({ width: 1.4, color: 0x38BDF8, alpha: 0.7 });
+    // +/- 16 deg (0.28 rad) Prop Fallback Cone
+    aimDebugGfx
+      .moveTo(player.x, player.y)
+      .lineTo(player.x + Math.cos(ang - 0.28) * 260, player.y + Math.sin(ang - 0.28) * 260)
+      .moveTo(player.x, player.y)
+      .lineTo(player.x + Math.cos(ang + 0.28) * 260, player.y + Math.sin(ang + 0.28) * 260)
+      .stroke({ width: 1, color: 0xF5B841, alpha: 0.5 });
+    // Live moveAngle vector
+    aimDebugGfx
+      .moveTo(player.x, player.y)
+      .lineTo(player.x + Math.cos(ang) * 140, player.y + Math.sin(ang) * 140)
+      .stroke({ width: 2, color: 0xF4F4F0, alpha: 0.9 });
+    if (lockTarget) {
+      aimDebugGfx
+        .moveTo(player.x, player.y)
+        .lineTo(lockTarget.x, lockTarget.y)
+        .stroke({ width: 1.5, color: 0xE63946, alpha: 0.85 });
+    }
   }
 
   function onWindowKeyDown(e) {
@@ -239,7 +283,9 @@ export function createDebugConsole(overlayContainer, onToggleCallback) {
     registerCommand,
     print,
     renderHitboxes,
+    renderAimDebug,
     toggleHitboxes,
+    toggleAimDebug,
     isOpen: () => isOpen,
     destroy,
   };

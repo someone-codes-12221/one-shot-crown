@@ -44,6 +44,7 @@ import {
   applyHeavySnapGrapple,
   checkArmoredRamEnemies,
   pointToSegmentDistSq,
+  findParryLockTarget,
   checkParryCatch,
   computeParryRedirectAngle,
   checkTier3SelfHit,
@@ -65,6 +66,7 @@ import { createRecordsManager } from './records.js';
 import { CROWNS, getCrownDef } from './crowns.js';
 import { DECREES, computeRunScoreMultiplier } from './decrees.js';
 import { SYNERGIES, SYNERGY_ORDER } from './synergies.js';
+import { rollGreedDeals } from './greed.js';
 
 const KILL_POINTS = { DART: 100, AEGIS: 180, LANCE: 180, VEX: 220 };
 
@@ -166,6 +168,7 @@ async function bootstrap() {
     worldContainer.addChild(bulletRig.bodyRoot);
     worldContainer.addChild(bulletRig2.bodyRoot);
     worldContainer.addChild(playerRig.slashGfx);
+    worldContainer.addChild(playerRig.dashGfx);
     const sparks = createSparkPool(worldContainer);
 
     const bossRig = createBossRig(worldContainer, enemyLayer, beamLayer);
@@ -259,6 +262,27 @@ async function bootstrap() {
     let activeDecrees = [];
     let runScoreMult = 1.0;
     let rerolls = 0;
+    let roomClearSafe = false;
+    let greedMods = {
+      extraEnemies: 0,
+      speedBoostRooms: 0,
+      extraApex: 0,
+      tierStartRooms: 0,
+      tierStartLevel: 1,
+      draftPenalty: 0,
+    };
+
+    function engageRoomClearSafe() {
+      roomClearSafe = true;
+      for (const bCtrl of getActiveBulletCtrls()) {
+        bCtrl.state.hostileToPlayer = false;
+        bCtrl.state.safeClear = true;
+      }
+      for (const e of enemies) {
+        e.beamActive = false;
+        e.capturedBullet = false;
+      }
+    }
 
     function awardReroll(count = 1) {
       rerolls = Math.min(5, rerolls + count);
@@ -366,6 +390,10 @@ async function bootstrap() {
     window.addEventListener('keydown', (e) => {
       if (dbg.isOpen()) return;
       if (e.code === 'Escape') {
+        if (ui.isGreedOpen()) {
+          ui.closeGreed(true);
+          return;
+        }
         if (ui.isDecreesOpen()) {
           ui.closeDecrees();
           return;
@@ -530,6 +558,7 @@ async function bootstrap() {
         teleportPlayerSafe,
         killEnemy,
         addScore,
+        resetDashCooldown: () => player.resetDashCooldown(),
         triggerParryDash,
         bendBounceTowardEnemy,
         sliceEnemiesAlongSegment,
@@ -616,10 +645,15 @@ async function bootstrap() {
     }
 
     let roomApexPending = 0;
+    let roomExtraEnemies = 0;
+    let roomSpeedBoost = false;
+    let roomTierStart = 1;
 
     function spawnWave(waveSpec, layoutKey) {
       const extraTotal = (loopCount === 1 ? 0 : loopCount === 2 ? 1 : 2) +
-        (activeDecrees.includes('sovereign') && (currentRoomIndex === 4 || currentRoomIndex === 8) ? 1 : 0);
+        (activeDecrees.includes('sovereign') && (currentRoomIndex === 4 || currentRoomIndex === 8) ? 1 : 0) +
+        roomExtraEnemies;
+      roomExtraEnemies = 0;
       let extraAdded = 0;
       const spawnedThisWave = [];
 
@@ -640,6 +674,7 @@ async function bootstrap() {
           );
           const rig = createEnemyRig(group.type, enemyLayer, beamLayer);
           const enemy = createEnemyInstance(group.type, pos.x, pos.y, rig, loopCount, activeDecrees, false);
+          if (roomSpeedBoost) enemy.speedScale *= 1.2;
           enemies.push(enemy);
           spawnedThisWave.push(enemy);
         }
@@ -660,11 +695,14 @@ async function bootstrap() {
     function enterTitleState() {
       gsap.killTweensOf(roomBanner);
       if (roomBanner) roomBanner.style.opacity = '0';
+      ui.hideAutopsy();
       gameoverOverlay?.classList.add('hidden');
       victoryOverlay?.classList.add('hidden');
+      ui.closeGreed(false);
       ui.closePause();
       ui.closeRecords();
 
+      roomClearSafe = false;
       clearAllEnemies();
       mutationFx.clearAll();
       boss.reset();
@@ -701,7 +739,15 @@ async function bootstrap() {
       currentRoomIndex = roomIdx;
       currentWaveIndex = 0;
       tookDamageThisRoom = false;
-      roomApexPending = (roomIdx >= 5 && roomIdx <= 8) ? (loopCount >= 2 ? 2 : 1) : 0;
+      roomClearSafe = false;
+      roomApexPending = ((roomIdx >= 5 && roomIdx <= 8) ? (loopCount >= 2 ? 2 : 1) : 0) + greedMods.extraApex;
+      greedMods.extraApex = 0;
+      roomExtraEnemies = greedMods.extraEnemies;
+      greedMods.extraEnemies = 0;
+      roomSpeedBoost = greedMods.speedBoostRooms > 0;
+      if (greedMods.speedBoostRooms > 0) greedMods.speedBoostRooms -= 1;
+      roomTierStart = greedMods.tierStartRooms > 0 ? greedMods.tierStartLevel : 1;
+      if (greedMods.tierStartRooms > 0) greedMods.tierStartRooms -= 1;
       const roomDef = ROOMS[currentRoomIndex];
 
       bullet.recall();
@@ -748,7 +794,9 @@ async function bootstrap() {
       inputCtrl.setDisabled(true);
       music.setMuffled(true);
       audio.playDraftOpen();
-      const maxCards = activeDecrees.includes('scarcity') ? 2 : 3;
+      const baseCards = activeDecrees.includes('scarcity') ? 2 : 3;
+      const maxCards = Math.max(1, baseCards - (greedMods.draftPenalty || 0));
+      greedMods.draftPenalty = 0;
       const cards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards);
       ui.openDraft(
         roomNum,
@@ -794,6 +842,98 @@ async function bootstrap() {
       );
     }
 
+    function applyGreedDeal(deal, roomNum, onDone) {
+      audio.playGreedPick();
+      if (deal.id === 'blood_ink') {
+        player.state.hp = Math.max(1, player.state.hp - 1);
+        lastUiHp = -1;
+        awardReroll(2);
+        addScore(1500, true);
+        onDone?.();
+      } else if (deal.id === 'double_down') {
+        greedMods.extraEnemies += 2;
+        openMutationDraft(roomNum, onDone);
+      } else if (deal.id === 'overclock_pact') {
+        greedMods.speedBoostRooms += 1;
+        greedMods.tierStartRooms = Math.max(greedMods.tierStartRooms, 2);
+        greedMods.tierStartLevel = Math.max(greedMods.tierStartLevel, 2);
+        onDone?.();
+      } else if (deal.id === 'gilded_bounty') {
+        greedMods.extraApex += 1;
+        if (player.state.crownId === 'glass') {
+          addScore(2500, true);
+          awardReroll(1);
+        } else {
+          player.state.maxHp += 1;
+          player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
+          lastUiHp = -1;
+          audio.playHeal();
+        }
+        onDone?.();
+      } else if (deal.id === 'cursed_rush') {
+        greedMods.draftPenalty += 1;
+        const pool = MUTATIONS.filter((m) => !mutMgr.hasMutation(m.id));
+        if (pool.length > 0) {
+          const picked = pool[Math.floor(rng.next() * pool.length)];
+          grantMutationWithSynergy(picked.id);
+          syncPlayerParryScale();
+          ui.showBannerToast(`GAINED // ${picked.name}`);
+        }
+        onDone?.();
+      } else if (deal.id === 'shatter_tax') {
+        rerolls = Math.max(0, rerolls - 1);
+        ui.updateRerollsHud(rerolls);
+        if (player.state.crownId === 'glass') {
+          addScore(3000, true);
+          greedMods.tierStartRooms = Math.max(greedMods.tierStartRooms, 1);
+          greedMods.tierStartLevel = 3;
+        } else {
+          player.state.hp = player.state.maxHp;
+          lastUiHp = -1;
+          addScore(2000, true);
+          audio.playHeal();
+        }
+        onDone?.();
+      } else {
+        onDone?.();
+      }
+    }
+
+    function openGreedFlow(roomNum, onDone) {
+      const deals = rollGreedDeals(
+        {
+          hp: player.state.hp,
+          crownId: player.state.crownId,
+          rerolls,
+          unownedCount: MUTATIONS.filter((m) => !mutMgr.hasMutation(m.id)).length,
+        },
+        rng.next
+      );
+      if (deals.length === 0) {
+        onDone?.();
+        return;
+      }
+      gameState = 'DRAFT';
+      inputCtrl.setDisabled(true);
+      music.setMuffled(true);
+      ui.openGreed(
+        roomNum,
+        deals,
+        (deal) => {
+          applyGreedDeal(deal, roomNum, () => {
+            music.setMuffled(dbg.isOpen() || ui.isPauseOpen());
+            inputCtrl.setDisabled(dbg.isOpen() || ui.isPauseOpen());
+            onDone?.();
+          });
+        },
+        () => {
+          music.setMuffled(dbg.isOpen() || ui.isPauseOpen());
+          inputCtrl.setDisabled(dbg.isOpen() || ui.isPauseOpen());
+          onDone?.();
+        }
+      );
+    }
+
     function onRoomCleared(roomNum) {
       if (!tookDamageThisRoom) {
         const bonus = 500 * loopCount;
@@ -807,6 +947,10 @@ async function bootstrap() {
       hookBus.emit('onRoomClear', buildHookCtx({ roomNum }));
       if (DRAFT_ROOMS.includes(roomNum)) {
         openMutationDraft(roomNum, () => {
+          startRoom(roomNum);
+        });
+      } else if (roomNum === 3 || roomNum === 6) {
+        openGreedFlow(roomNum, () => {
           startRoom(roomNum);
         });
       } else if (roomNum < ROOMS.length) {
@@ -827,12 +971,16 @@ async function bootstrap() {
 
       gsap.killTweensOf(roomBanner);
       if (roomBanner) roomBanner.style.opacity = '0';
+      ui.hideAutopsy();
       gameoverOverlay?.classList.add('hidden');
       victoryOverlay?.classList.add('hidden');
+      ui.closeGreed(false);
       ui.closePause();
       ui.closeRecords();
       ui.closeDecrees();
 
+      roomClearSafe = false;
+      greedMods = { extraEnemies: 0, speedBoostRooms: 0, extraApex: 0, tierStartRooms: 0, tierStartLevel: 1, draftPenalty: 0 };
       clearAllEnemies();
       mutationFx.clearAll();
       boss.reset();
@@ -897,7 +1045,8 @@ async function bootstrap() {
       }
     }
 
-    function applyPlayerDamage() {
+    function applyPlayerDamage(fatalCause = null) {
+      if (roomClearSafe || gameState !== 'COMBAT') return;
       if (!player.takeDamage()) return;
       tookDamageThisRoom = true;
       mutMgr.mutState.siphonCount = 0;
@@ -906,8 +1055,8 @@ async function bootstrap() {
       audio.playPlayerHurt();
 
       if (!player.state.alive) {
-        fx.triggerPlayerShatter(player.state.x, player.state.y);
-        fx.setTargetTimeScale(0.35);
+        worldContainer.filters = null;
+        fx.reset();
         audio.setYankActive(false);
 
         const contRoom = getContinuousRoomNumber();
@@ -922,12 +1071,16 @@ async function bootstrap() {
         ui.setNewBestBadges('go', newBests);
 
         gameState = 'GAME_OVER';
-        stateTimer = 0.45;
+        stateTimer = 0;
         music.playGameOverCadence();
         if (goScore) goScore.textContent = String(score);
         if (goRoom) goRoom.textContent = loopCount > 1 ? `L${loopCount} · R0${currentRoomIndex + 1}` : String(contRoom).padStart(2, '0');
         if (goKills) goKills.textContent = String(totalKills).padStart(2, '0');
         if (goChain) goChain.textContent = `x${player.state.bestParryChain}`;
+
+        const cause = fatalCause || { label: 'VESSEL SHATTERED', x: player.state.x, y: player.state.y };
+        ui.showAutopsy(cause);
+        gameoverOverlay?.classList.remove('hidden');
       } else {
         fx.triggerPlayerHurt();
       }
@@ -954,6 +1107,7 @@ async function bootstrap() {
     }
 
     function triggerBossFinisherFlow(bx, by) {
+      engageRoomClearSafe();
       totalKills += 1;
       addScore(3000 * loopCount, true);
       bullet.recall();
@@ -1430,6 +1584,44 @@ async function bootstrap() {
       return print('Usage: spawnprop <gate|pillar>', 'err');
     });
 
+    // v1.3.0 Commands (5) -> 41 total
+    dbg.registerCommand('dash', 'dash', 'Reset Phase Dash cooldown & log dash stats', ({}, { print }) => {
+      player.resetDashCooldown();
+      print(`Dash CD reset to 0.00s | Dash-Parry Window: ${player.state.dashParryWindow.toFixed(2)}s`, 'ok');
+    });
+
+    dbg.registerCommand('greed', 'greed', 'Open Mid-Run Greed Deal modal', ({}, { print }) => {
+      openGreedFlow(currentRoomIndex + 1, () => {
+        gameState = 'COMBAT';
+      });
+      print('Opened Mid-Run Greed Deal modal.', 'ok');
+    });
+
+    dbg.registerCommand('autopsy', 'autopsy [label]', 'Trigger fatal hit & Red-Circle Autopsy', (args, { print }) => {
+      const label = args.length ? args.join(' ') : 'DEBUG TEST';
+      player.state.godMode = false;
+      player.state.invulnTimer = 0;
+      player.state.dashTimer = 0;
+      player.state.hp = 1;
+      roomClearSafe = false;
+      gameState = 'COMBAT';
+      applyPlayerDamage({ label, x: player.state.x, y: player.state.y });
+      print(`Triggered Autopsy -> FATAL // ${label.toUpperCase()}`, 'warn');
+    });
+
+    dbg.registerCommand('aimdebug', 'aimdebug', 'Toggle +/-26 deg Sniper-Cone debug wedge', ({}, { print }) => {
+      const active = dbg.toggleAimDebug();
+      print(`Sniper-Cone Aim Debug: ${active ? 'ON' : 'OFF'}`, 'ok');
+    });
+
+    dbg.registerCommand('clearroom', 'clearroom', 'Defeat all enemies & trigger room clear safely', ({}, { print }) => {
+      for (const e of [...enemies]) {
+        if (e.alive) killEnemy(e, false);
+      }
+      engageRoomClearSafe();
+      print('Cleared all enemies with Round-End Immunity engaged.', 'ok');
+    });
+
     // Boot directly into Live Brutalist Title Screen
     enterTitleState();
 
@@ -1469,7 +1661,8 @@ async function bootstrap() {
         bullet.state.x,
         bullet.state.y,
         bullet.state.active,
-        rawDt
+        rawDt,
+        player.state.dashTimer > 0
       );
 
       if (gameState === 'GAME_OVER' || gameState === 'VICTORY') {
@@ -1591,12 +1784,27 @@ async function bootstrap() {
         } else {
           activeCtrls[0].fire(origin.x, origin.y, player.state.aimAngle);
         }
+        if (roomTierStart > 1) {
+          for (const bCtrl of activeCtrls) {
+            if (bCtrl.state.tier < roomTierStart) bCtrl.upgradeTier(roomTierStart);
+          }
+        }
         player.triggerFireRecoil();
         audio.playFire();
         hookBus.emit('onFire', buildHookCtx());
       }
 
+      if (input.dashPressed && !player.state.isLoaded && player.state.alive && gameState === 'COMBAT') {
+        const dAngle = input.dashAngle !== null
+          ? input.dashAngle
+          : (Math.hypot(input.moveX, input.moveY) > 0.15 ? Math.atan2(input.moveY, input.moveX) : player.state.moveAngle);
+        if (player.startPhaseDash(dAngle, mutMgr.hasMutation('ricochet_blade'))) {
+          audio.playDash();
+        }
+      }
+
       if (input.parryPressed && !player.state.isLoaded && player.state.alive) {
+        player.state.parryBufferTimer = 0.09; // 90ms input buffer
         let nearest = activeStates.find((b) => b.active) || activeStates[0];
         let bestD = Infinity;
         for (const b of activeStates) {
@@ -1606,7 +1814,7 @@ async function bootstrap() {
         }
         const slashAngle = nearest?.active
           ? Math.atan2(nearest.y - player.state.y, nearest.x - player.state.x)
-          : player.state.aimAngle;
+          : player.state.moveAngle;
         if (player.startParrySlash(slashAngle)) {
           audio.playSlashWhiff();
         }
@@ -1669,11 +1877,36 @@ async function bootstrap() {
           });
         }
 
+        if (player.state.dashTimer > 0 && mutMgr.hasMutation('ricochet_blade')) {
+          if (boss.state.active && boss.state.alive && Math.hypot(boss.state.x - player.state.x, boss.state.y - player.state.y) <= player.state.radius + boss.state.radius + 8) {
+            boss.applyPassiveChip('ricochet_blade', bossCallbacks, 0.30);
+          }
+          for (let j = 0; j < enemies.length; j++) {
+            const e = enemies[j];
+            if (!e.alive || e.spawningTimer > 0 || e.ramCooldown > 0) continue;
+            if (Math.hypot(e.x - player.state.x, e.y - player.state.y) <= player.state.radius + e.radius + 6) {
+              e.ramCooldown = 0.25;
+              if (e.type === 'AEGIS') {
+                const dx = e.x - player.state.x;
+                const dy = e.y - player.state.y;
+                const d = Math.hypot(dx, dy) || 1;
+                e.x += (dx / d) * 32;
+                e.y += (dy / d) * 32;
+                e.stunTimer = Math.max(e.stunTimer || 0, 0.4);
+                audio.playShieldClang();
+              } else {
+                killEnemy(e, false);
+              }
+            }
+          }
+        }
+
         const bloodlustMult = 1 + (mutMgr.mutState.bloodlustStacks || 0) * 0.10;
         let totalStepCount = 0;
         const orbitalsList = [];
         const hasOrbitals = mutMgr.hasMutation('orbit_sentinel');
         const hasSolar = mutMgr.hasSynergy('solar_juggernaut');
+        const twinLockedIds = new Set();
 
         for (const bCtrl of activeCtrls) {
           const b = bCtrl.state;
@@ -1690,19 +1923,34 @@ async function bootstrap() {
 
           if (checkParryCatch(b, player.state, player.state.parryScale)) {
             b._lastParriedSlash = player.state.slashCount;
+            player.state.parryBufferTimer = 0;
             const newTier = Math.min(3, b.tier + 1);
-            const redirectAngle = computeParryRedirectAngle(
+            const lockRes = computeParryRedirectAngle(
               input,
               player.state,
               b,
               boss.state,
-              ui.settings.rallyAssist
+              ui.settings.rallyAssist,
+              {
+                enemies,
+                gates: arena.getActiveGates(),
+                pillars: arena.getActivePillars(),
+                excludedIds: twinLockedIds,
+              }
             );
+            const redirectAngle = lockRes.angle;
+            if (lockRes.lockedId !== null) twinLockedIds.add(lockRes.lockedId);
+
             const overrideSpeed = boss.state.active && boss.state.alive
               ? Math.max(TIER_CONFIG[newTier].speed, BOSS_CONFIG.rallySpeeds[Math.min(3, boss.state.rallyCount)])
               : null;
 
+            const isManualDashParry = player.state.dashParryWindow > 0;
             player.onParrySuccess(redirectAngle);
+            if (isManualDashParry) {
+              player.resetDashCooldown();
+              player.state.dashParryWindow = 0;
+            }
             grantUnlocksWithToast({ parryChain: player.state.parryChain });
             bCtrl.redirectOnParry(redirectAngle, newTier, overrideSpeed);
             slowmoBudget = SLOWMO_CONFIG.maxBudget;
@@ -1713,8 +1961,14 @@ async function bootstrap() {
             const tierCfg = TIER_CONFIG[newTier];
 
             sparks.spawnBurst(b.x, b.y, dirX, dirY, 20, tierCfg.color, 1.8);
-            fx.triggerParryImpact(b.x, b.y, newTier, dirX, dirY);
-            audio.playParry(newTier, player.state.parryChain);
+            fx.triggerParryImpact(b.x, b.y, isManualDashParry ? 3 : newTier, dirX, dirY);
+            if (isManualDashParry) {
+              audio.playDashParry();
+              addScore(150 * getScoreMultiplier(), true);
+              ui.showBannerToast('DASH PARRY · RESET');
+            } else {
+              audio.playParry(newTier, player.state.parryChain);
+            }
             hookBus.emit('onParry', buildHookCtx({ bullet: b, bulletCtrl: bCtrl, parrySuccess: true, newTier, redirectAngle }));
           }
 
@@ -1856,7 +2110,7 @@ async function bootstrap() {
         if (boss.state.active) {
           boss.update(simDt, elapsed, player.state, bullet, allSegments, bossCallbacks);
           if (checkBossCleaveHit(boss.state, player.state)) {
-            applyPlayerDamage();
+            applyPlayerDamage({ label: 'ARBITER CLEAVE', x: player.state.x, y: boss.state.cleaveY });
           }
         }
 
@@ -1879,6 +2133,15 @@ async function bootstrap() {
 
         separateEnemies(enemies, allSegments);
 
+        // Engage Round-End Immunity IMMEDIATELY before any player-damage checks if final wave is cleared
+        if (gameState === 'COMBAT' && !roomDef.isBoss) {
+          const hasNextWave = currentWaveIndex + 1 < roomDef.waves.length;
+          const aliveEnemies = enemies.filter((e) => e.alive).length;
+          if (!hasNextWave && aliveEnemies === 0) {
+            engageRoomClearSafe();
+          }
+        }
+
         for (let i = enemies.length - 1; i >= 0; i--) {
           const e = enemies[i];
           if (!e.alive) {
@@ -1887,30 +2150,36 @@ async function bootstrap() {
           }
           e.rig.updateVisuals(e, 0, elapsed);
 
-          if (checkLanceBeamHit(e, player.state)) applyPlayerDamage();
+          if (!roomClearSafe && checkLanceBeamHit(e, player.state)) {
+            applyPlayerDamage({ label: e.isApex ? 'APEX LANCE' : 'LANCE RAIL', x: player.state.x, y: player.state.y });
+          }
 
-          if (checkPlayerEnemyContact(player.state, e)) {
+          if (!roomClearSafe && checkPlayerEnemyContact(player.state, e)) {
             const pdx = e.x - player.state.x;
             const pdy = e.y - player.state.y;
             const pDist = Math.hypot(pdx, pdy) || 1;
             e.x += (pdx / pDist) * 18;
             e.y += (pdy / pDist) * 18;
-            applyPlayerDamage();
+            const cLabel = e.isApex ? `APEX ${e.type}` : `${e.type} COLLISION`;
+            applyPlayerDamage({ label: cLabel, x: e.x, y: e.y });
           }
         }
 
-        for (const bCtrl of activeCtrls) {
-          const b = bCtrl.state;
-          if (checkHostileBulletHit(b, player.state)) {
-            if (boss.state.active) boss.state.rallyCount = 0;
-            const bounceAway = Math.atan2(b.y - player.state.y, b.x - player.state.x);
-            bCtrl.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
-            applyPlayerDamage();
-          } else if (checkTier3SelfHit(b, player.state)) {
-            player.state.parryChain = 0;
-            const bounceAway = Math.atan2(b.y - player.state.y, b.x - player.state.x);
-            bCtrl.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
-            applyPlayerDamage();
+        if (!roomClearSafe) {
+          for (const bCtrl of activeCtrls) {
+            const b = bCtrl.state;
+            if (checkHostileBulletHit(b, player.state)) {
+              if (boss.state.active) boss.state.rallyCount = 0;
+              const bounceAway = Math.atan2(b.y - player.state.y, b.x - player.state.x);
+              bCtrl.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
+              const hLabel = boss.state.active ? 'ARBITER VOLLEY' : (b.volatileBounces >= 3 ? 'VOLATILE ROUND' : 'VEX RETURN');
+              applyPlayerDamage({ label: hLabel, x: b.x, y: b.y });
+            } else if (checkTier3SelfHit(b, player.state)) {
+              player.state.parryChain = 0;
+              const bounceAway = Math.atan2(b.y - player.state.y, b.x - player.state.x);
+              bCtrl.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
+              applyPlayerDamage({ label: 'CROWN SELF-HIT', x: b.x, y: b.y });
+            }
           }
         }
 
@@ -1920,11 +2189,34 @@ async function bootstrap() {
             currentWaveIndex += 1;
             spawnWave(roomDef.waves[currentWaveIndex], roomDef.layout);
           } else if (!hasNextWave && enemies.length === 0) {
+            engageRoomClearSafe();
             gameState = 'ROOM_CLEAR';
             stateTimer = 0.75;
             audio.playWaveClear();
           }
         }
+
+        // Live [ ] Target-Lock Bracket (non-boss rooms while bullet in flight)
+        let liveLockTarget = null;
+        if (gameState === 'COMBAT' && !player.state.isLoaded && !boss.state.active) {
+          const refB = activeStates.find((b) => b.active) || activeStates[0];
+          liveLockTarget = findParryLockTarget(
+            player.state,
+            refB,
+            enemies,
+            arena.getActiveGates(),
+            arena.getActivePillars(),
+            player.state.moveAngle
+          );
+          player.state.lockedTargetAngle = liveLockTarget ? liveLockTarget.angle : null;
+          const distB = refB?.active ? Math.hypot(refB.x - player.state.x, refB.y - player.state.y) : Infinity;
+          const pReady = distB <= PARRY_CONFIG.catchRadius * player.state.parryScale;
+          mutationFx.renderLockBracket(liveLockTarget, pReady, refB?.tier || 1);
+        } else {
+          player.state.lockedTargetAngle = null;
+          mutationFx.renderLockBracket(null, false, 1);
+        }
+        dbg.renderAimDebug(player.state, liveLockTarget);
 
         for (const bCtrl of activeCtrls) {
           bCtrl.updateVisuals(simDt, elapsed);
@@ -1936,7 +2228,7 @@ async function bootstrap() {
         dustPool.update(simDt);
       }
 
-      dbg.renderHitboxes(player.state, bullet.state, enemies, allSegments, mutationFx, player.state.parryScale, boss.state, arena.getActiveGates());
+      dbg.renderHitboxes(player.state, bullet.state, enemies, allSegments, mutationFx, player.state.parryScale, boss.state, arena.getActiveGates(), []);
 
       const showLaser = player.state.alive && player.state.isLoaded && input.isAiming;
       if (showLaser) {

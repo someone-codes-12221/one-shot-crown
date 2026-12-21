@@ -18,6 +18,8 @@ export function createInputController(canvas) {
     isAiming: false,
     fireReleased: false,
     parryPressed: false,
+    dashPressed: false,
+    dashAngle: null,
     yankHeld: false,
     retryPressed: false,
     mouseLogical: { x: ARENA_WIDTH * 0.5, y: ARENA_HEIGHT * 0.35, hasMoved: false },
@@ -46,13 +48,17 @@ export function createInputController(canvas) {
   let rightOriginY = 0;
   let rightDraggedEnough = false;
   let rightYankActive = false;
+  let rightFlickConsumed = false;
   let rightDownTime = 0;
 
   let pendingFire = false;
   let pendingParry = false;
+  let pendingDash = false;
+  let pendingDashAngle = null;
   let pendingRetry = false;
 
   let currentLoaded = true;
+  let isPlayerDashing = false;
   let latestPlayerX = ARENA_WIDTH * 0.5;
   let latestPlayerY = ARENA_HEIGHT * 0.78;
   let latestBulletX = 0;
@@ -77,6 +83,8 @@ export function createInputController(canvas) {
     mouseMovedDuringAim = false;
     pendingFire = false;
     pendingParry = false;
+    pendingDash = false;
+    pendingDashAngle = null;
     pendingRetry = false;
     state.moveX = 0;
     state.moveY = 0;
@@ -128,6 +136,11 @@ export function createInputController(canvas) {
       if (!e.repeat) {
         pendingRetry = true;
       }
+    } else if ((code === 'ControlLeft' || code === 'KeyO') && !e.repeat && !e.shiftKey && !e.altKey && !e.metaKey) {
+      // Do NOT preventDefault on ControlLeft so browser Ctrl+R / Ctrl+Shift+R still work
+      state.mode = 'pc';
+      pendingDash = true;
+      pendingDashAngle = null;
     }
   }
 
@@ -168,17 +181,25 @@ export function createInputController(canvas) {
         rightOriginY = pt.y;
         rightDraggedEnough = false;
         rightYankActive = false;
+        rightFlickConsumed = false;
         rightDownTime = performance.now();
 
         if (!currentLoaded) {
-          const distToBullet = latestBulletActive
-            ? Math.hypot(latestBulletX - latestPlayerX, latestBulletY - latestPlayerY)
-            : Infinity;
-
-          if (distToBullet <= PARRY_CONFIG.smartTouchRange) {
+          if (isPlayerDashing) {
+            // Mid-Dash Instant Manual Parry (zero wait for lift)
             pendingParry = true;
+            rightFlickConsumed = true;
           } else {
-            rightYankActive = true;
+            const distToBullet = latestBulletActive
+              ? Math.hypot(latestBulletX - latestPlayerX, latestBulletY - latestPlayerY)
+              : Infinity;
+
+            if (distToBullet <= PARRY_CONFIG.smartTouchRange) {
+              pendingParry = true;
+              rightFlickConsumed = true;
+            } else {
+              rightYankActive = true;
+            }
           }
         }
       }
@@ -238,13 +259,23 @@ export function createInputController(canvas) {
           state.moveX = (rawDx / dist) * norm;
           state.moveY = (rawDy / dist) * norm;
         }
-      } else if (e.pointerId === rightPointerId && currentLoaded) {
+      } else if (e.pointerId === rightPointerId) {
         const dx = pt.x - rightOriginX;
         const dy = pt.y - rightOriginY;
         const dist = Math.hypot(dx, dy);
-        if (dist >= INPUT_CONFIG.aimMinDrag) {
-          rightDraggedEnough = true;
-          state.aimAngle = Math.atan2(dy, dx);
+        if (currentLoaded) {
+          if (dist >= INPUT_CONFIG.aimMinDrag) {
+            rightDraggedEnough = true;
+            state.aimAngle = Math.atan2(dy, dx);
+          }
+        } else if (!rightFlickConsumed) {
+          const elapsedMs = performance.now() - rightDownTime;
+          if (elapsedMs <= 150 && dist >= 38) {
+            rightYankActive = false;
+            rightFlickConsumed = true;
+            pendingDash = true;
+            pendingDashAngle = Math.atan2(dy, dx);
+          }
         }
       }
       return;
@@ -292,7 +323,7 @@ export function createInputController(canvas) {
       if (e.type === 'pointerup' && !inputDisabled) {
         if (currentLoaded && rightDraggedEnough) {
           pendingFire = true;
-        } else if (!currentLoaded && rightYankActive) {
+        } else if (!currentLoaded && !rightFlickConsumed && rightYankActive) {
           const heldMs = performance.now() - rightDownTime;
           if (heldMs < INPUT_CONFIG.quickTapMaxMs) {
             pendingParry = true;
@@ -302,6 +333,7 @@ export function createInputController(canvas) {
       rightPointerId = null;
       rightDraggedEnough = false;
       rightYankActive = false;
+      rightFlickConsumed = false;
     }
   }
 
@@ -317,8 +349,9 @@ export function createInputController(canvas) {
   window.addEventListener('pointercancel', clearPointer);
   canvas.addEventListener('contextmenu', onContextMenu);
 
-  function update(playerX, playerY, isLoaded, bulletX, bulletY, bulletActive, dt = 0.016) {
+  function update(playerX, playerY, isLoaded, bulletX, bulletY, bulletActive, dt = 0.016, isDashing = false) {
     currentLoaded = isLoaded;
+    isPlayerDashing = !!isDashing;
     latestPlayerX = playerX;
     latestPlayerY = playerY;
     latestBulletX = bulletX;
@@ -388,9 +421,13 @@ export function createInputController(canvas) {
 
     state.fireReleased = pendingFire;
     state.parryPressed = pendingParry;
+    state.dashPressed = pendingDash;
+    state.dashAngle = pendingDashAngle;
     state.retryPressed = pendingRetry;
     pendingFire = false;
     pendingParry = false;
+    pendingDash = false;
+    pendingDashAngle = null;
     pendingRetry = false;
 
     return state;

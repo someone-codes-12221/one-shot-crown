@@ -106,6 +106,18 @@ export function createDraftAndHudUI(callbacks = {}) {
   const synergyToastEl = document.getElementById('synergy-toast');
   const synergyToastNameEl = document.getElementById('synergy-toast-name');
 
+  // v1.3.0 Greed Deal & Autopsy DOM
+  const greedOverlay = document.getElementById('greed-overlay');
+  const greedSubtitle = document.getElementById('greed-subtitle');
+  const greedCardsEl = document.getElementById('greed-cards');
+  const greedPassBtn = document.getElementById('greed-pass-btn');
+  const autopsyOverlay = document.getElementById('autopsy-overlay');
+  const autopsyRingOuter = document.getElementById('autopsy-ring-outer');
+  const autopsyRingInner = document.getElementById('autopsy-ring-inner');
+  const autopsyLine = document.getElementById('autopsy-line');
+  const autopsyTag = document.getElementById('autopsy-tag');
+  const gameoverOverlay = document.getElementById('gameover-overlay');
+
   // Game Over & Victory Buttons
   const overdriveBtn = document.getElementById('overdrive-btn');
   const goTitleBtn = document.getElementById('go-title-btn');
@@ -132,6 +144,8 @@ export function createDraftAndHudUI(callbacks = {}) {
   let activeCards = [];
   let onSelectCallback = null;
   let draftOpen = false;
+  let greedOpen = false;
+  let greedPassCb = null;
   let choosing = false;
   let pauseOpen = false;
   let titleOpen = true;
@@ -141,8 +155,8 @@ export function createDraftAndHudUI(callbacks = {}) {
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   if (titleControlsHint) {
     titleControlsHint.textContent = isTouchDevice
-      ? 'LEFT THUMB MOVE · RIGHT DRAG AIM · TAP PARRY · HOLD YANK'
-      : 'WASD MOVE · HOLD SPACE AIM/FIRE · TAP SPACE PARRY · SHIFT YANK';
+      ? 'MOBILE: LEFT MOVE · RIGHT DRAG AIM · TAP PARRY · FLICK DASH · HOLD YANK'
+      : 'PC: WASD · HOLD SPACE AIM · TAP SPACE PARRY · CTRL/O DASH · SHIFT YANK';
   }
 
   function syncOptionsUI() {
@@ -626,6 +640,7 @@ export function createDraftAndHudUI(callbacks = {}) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `draft-card${readySyn ? ' synergy-ready' : ''}`;
+      btn.setAttribute('data-index', `0${idx + 1}`);
       btn.style.setProperty('--card-accent', card.color);
       btn.innerHTML = `
         <span class="card-key-num">${idx + 1}</span>
@@ -797,6 +812,95 @@ export function createDraftAndHudUI(callbacks = {}) {
     }
   }
 
+  function closeGreed(invokePass = false) {
+    if (!greedOpen) return;
+    greedOpen = false;
+    greedOverlay?.classList.add('hidden');
+    const cb = greedPassCb;
+    greedPassCb = null;
+    if (invokePass) cb?.();
+  }
+
+  greedPassBtn?.addEventListener('click', () => closeGreed(true));
+
+  function openGreed(roomNum, deals, onPick, onPass) {
+    greedOpen = true;
+    greedPassCb = onPass;
+    if (greedSubtitle) {
+      greedSubtitle.textContent = `BLACK INK OFFER // ROOM ${String(roomNum).padStart(2, '0')} CLEARED`;
+    }
+    if (greedCardsEl) {
+      greedCardsEl.innerHTML = '';
+      deals.forEach((deal) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'greed-card';
+        btn.innerHTML = `
+          <div class="greed-card-title">${deal.name}</div>
+          <div class="greed-split">
+            <div class="greed-cost">COST: ${deal.costText}</div>
+            <div class="greed-payout">PAYOUT: ${deal.payoutText}</div>
+          </div>
+        `;
+        btn.addEventListener('click', () => {
+          closeGreed(false);
+          onPick?.(deal);
+        });
+        greedCardsEl.appendChild(btn);
+      });
+    }
+    greedOverlay?.classList.remove('hidden');
+  }
+
+  function showAutopsy(fatalInfo) {
+    const fx = Math.max(40, Math.min(500, fatalInfo?.x ?? 270));
+    const fy = Math.max(60, Math.min(900, fatalInfo?.y ?? 480));
+    const label = (fatalInfo?.label || 'FATAL HIT').toUpperCase();
+
+    const tagY = fy < 480 ? Math.min(880, fy + 85) : Math.max(80, fy - 85);
+    const tagX = Math.max(115, Math.min(425, fx));
+
+    if (autopsyRingOuter) {
+      autopsyRingOuter.setAttribute('cx', String(fx));
+      autopsyRingOuter.setAttribute('cy', String(fy));
+      gsap.killTweensOf(autopsyRingOuter);
+      gsap.fromTo(autopsyRingOuter, { strokeDashoffset: 260 }, { strokeDashoffset: 0, duration: 0.34, ease: 'power2.out' });
+    }
+    if (autopsyRingInner) {
+      autopsyRingInner.setAttribute('cx', String(fx));
+      autopsyRingInner.setAttribute('cy', String(fy));
+      gsap.killTweensOf(autopsyRingInner);
+      gsap.fromTo(autopsyRingInner, { strokeDashoffset: 170 }, { strokeDashoffset: 0, duration: 0.28, delay: 0.08, ease: 'power2.out' });
+    }
+    if (autopsyLine) {
+      autopsyLine.setAttribute('x1', String(fx));
+      autopsyLine.setAttribute('y1', String(fy));
+      autopsyLine.setAttribute('x2', String(tagX));
+      autopsyLine.setAttribute('y2', String(tagY));
+      gsap.killTweensOf(autopsyLine);
+      gsap.fromTo(autopsyLine, { strokeDashoffset: 160 }, { strokeDashoffset: 0, duration: 0.24, delay: 0.14, ease: 'power2.out' });
+    }
+    if (autopsyTag) {
+      autopsyTag.textContent = `FATAL // ${label}`;
+      autopsyTag.style.left = `${(tagX / 540) * 100}%`;
+      autopsyTag.style.top = `${(tagY / 960) * 100}%`;
+      gsap.killTweensOf(autopsyTag);
+      gsap.fromTo(autopsyTag, { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 0.2, delay: 0.18 });
+    }
+
+    autopsyOverlay?.classList.remove('hidden');
+
+    if (gameoverOverlay) {
+      gameoverOverlay.classList.remove('dock-top', 'dock-bottom');
+      gameoverOverlay.classList.add(fy >= 480 ? 'dock-top' : 'dock-bottom');
+    }
+  }
+
+  function hideAutopsy() {
+    autopsyOverlay?.classList.add('hidden');
+    gameoverOverlay?.classList.remove('dock-top', 'dock-bottom');
+  }
+
   function setGodBadge(visible) {
     godBadgeEl?.classList.toggle('hidden', !visible);
   }
@@ -843,6 +947,11 @@ export function createDraftAndHudUI(callbacks = {}) {
     updateCrownDecreeHud,
     showUnlockToast,
     openDraft,
+    openGreed,
+    closeGreed,
+    isGreedOpen: () => greedOpen,
+    showAutopsy,
+    hideAutopsy,
     updatePacingHud,
     updateBossHud,
     syncActiveMutations,

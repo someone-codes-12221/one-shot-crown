@@ -6,9 +6,12 @@
   <meta name="theme-color" content="#08090C" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>ONE-SHOT CROWN // v1.2.0</title>
+  <title>ONE-SHOT CROWN // v1.3.0</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E1015'/%3E%3Cpolygon points='4,24 6,10 12,16 16,6 20,16 26,10 28,24' fill='%23F5B841'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=IBM+Plex+Mono:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" />
   <link rel="stylesheet" href="./style.css" />
   <script type="importmap">
     {
@@ -26,8 +29,8 @@
     <!-- Desktop Left Sidebar -->
     <aside class="sidebar sidebar-left" aria-label="Game Status">
       <div class="panel-header">
-        <div class="brand-tag">MATTE TACTICAL // CROWN &amp; DECREE <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
-        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.2.0</span></h1>
+        <div class="brand-tag">ISSUE 01 // ZINE EDITION <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
+        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.3.0</span></h1>
       </div>
 
       <div class="panel-section">
@@ -94,7 +97,7 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">ARENA 540×960 // v1.2.0</div>
+        <div class="arena-spec">ARENA 540×960 // v1.3.0</div>
       </div>
     </aside>
 
@@ -178,7 +181,7 @@
               <rect x="8" y="39" width="48" height="3" fill="#F4F4F0"/>
             </svg>
           </div>
-          <div class="title-version">MATTE ACTION ROGUELITE // v1.1.0</div>
+          <div class="title-version">ISSUE 01 // v1.3.0</div>
           <h2 class="title-logo">ONE-SHOT<br/>CROWN</h2>
 
           <!-- Crown Selector Strip -->
@@ -251,6 +254,17 @@
           <button id="draft-reroll-btn" class="draft-reroll-btn" type="button">&#8635; REROLL [0] <span class="reroll-hotkey">[R]</span></button>
         </div>
 
+        <!-- Mid-Run Greed Deal Overlay -->
+        <div id="greed-overlay" class="draft-overlay greed-overlay hidden" role="dialog" aria-label="Black Ink Offer">
+          <div class="draft-header greed-header">
+            <div id="greed-subtitle" class="draft-sub greed-sub">BLACK INK OFFER // ROOM 03 CLEARED</div>
+            <h2 class="draft-title">GREED DEAL</h2>
+            <div class="draft-hint">TAKE A PACT OR PASS SAFELY</div>
+          </div>
+          <div id="greed-cards" class="greed-cards"></div>
+          <button id="greed-pass-btn" class="overlay-btn dark-btn greed-pass-btn" type="button">PASS (SAFE) [ESC]</button>
+        </div>
+
         <!-- Pause / Options Modal -->
         <div id="pause-overlay" class="end-overlay hidden" role="dialog" aria-label="System Paused">
           <div class="overlay-card pause-card">
@@ -294,6 +308,16 @@
           </div>
         </div>
 
+        <!-- Red-Circle Autopsy SVG Overlay (Frozen Death Frame) -->
+        <div id="autopsy-overlay" class="autopsy-overlay hidden" aria-hidden="true">
+          <svg id="autopsy-svg" viewBox="0 0 540 960" preserveAspectRatio="none">
+            <circle id="autopsy-ring-outer" cx="270" cy="480" r="38" fill="none" stroke="#E63946" stroke-width="3.5" stroke-dasharray="260" stroke-dashoffset="260" />
+            <circle id="autopsy-ring-inner" cx="270" cy="480" r="24" fill="none" stroke="#F4F4F0" stroke-width="1.5" stroke-dasharray="170" stroke-dashoffset="170" />
+            <line id="autopsy-line" x1="270" y1="480" x2="270" y2="410" stroke="#E63946" stroke-width="2" stroke-dasharray="160" stroke-dashoffset="160" />
+          </svg>
+          <div id="autopsy-tag" class="autopsy-tag">FATAL // DART LUNGE</div>
+        </div>
+
         <!-- Game Over Overlay -->
         <div id="gameover-overlay" class="end-overlay hidden" role="dialog" aria-label="Crown Shattered">
           <div class="overlay-card">
@@ -334,7 +358,7 @@
         <!-- Backtick (`) Debug Console Overlay -->
         <div id="debug-console" class="debug-console hidden" role="dialog" aria-label="Debug Console">
           <div class="debug-header">
-            <span>CROWN TERMINAL // v1.2.0</span>
+            <span>CROWN TERMINAL // v1.3.0</span>
             <span class="debug-hint">TAB AUTOCOMPLETE · ESC CLOSE</span>
           </div>
           <div id="debug-log" class="debug-log"></div>
@@ -360,6 +384,7 @@
           <li><kbd>WASD</kbd> / <kbd>ARROWS</kbd><span>Move / Steer Aim</span></li>
           <li><kbd>HOLD SPACE</kbd><span>Aim Laser (Rel. Fire)</span></li>
           <li><kbd>SPACE</kbd> / <kbd>LMB</kbd><span>Parry Slash</span></li>
+          <li><kbd>CTRL</kbd> / <kbd>O</kbd><span>Phase Dash (3.5s)</span></li>
           <li><kbd>SHIFT</kbd> / <kbd>RMB</kbd><span>Magnetic Yank</span></li>
           <li><kbd>ESC</kbd><span>Pause / Options</span></li>
           <li><kbd>`</kbd><span>Debug Console</span></li>
@@ -399,7 +424,7 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">6-HOOK ENGINE // v1.0.0</div>
+        <div class="arena-spec">MIDNIGHT ZINE // v1.3.0</div>
       </div>
     </aside>
   </div>

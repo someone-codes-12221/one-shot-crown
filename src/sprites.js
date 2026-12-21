@@ -356,6 +356,7 @@ export function createPlayerRig() {
   const cloakGfx = new PIXI.Graphics();
   const tetherGfx = new PIXI.Graphics();
   const slashGfx = new PIXI.Graphics();
+  const dashGfx = new PIXI.Graphics();
 
   // 1. Unrotated Ground Shadow
   const shadow = new PIXI.Graphics();
@@ -752,18 +753,76 @@ export function createPlayerRig() {
       .stroke({ width: 1.8, color: 0xFFFBEB, alpha: 0.95 * pulse });
   }
 
+  function renderPhaseDash(px, py, isDashing, dashCooldown, dashMaxCooldown, readyFlashTimer, dashTrail = []) {
+    dashGfx.clear();
+
+    // 1. Cyan-white polygonal afterimage ghosts
+    for (let i = 0; i < dashTrail.length; i++) {
+      const g = dashTrail[i];
+      const alpha = Math.max(0, g.life / 0.16) * 0.55;
+      const cos = Math.cos(g.angle);
+      const sin = Math.sin(g.angle);
+      const pxv = -sin;
+      const pyv = cos;
+      dashGfx
+        .poly([
+          g.x + cos * 15, g.y + sin * 15,
+          g.x - cos * 10 + pxv * 13, g.y - sin * 10 + pyv * 13,
+          g.x - cos * 14, g.y - sin * 14,
+          g.x - cos * 10 - pxv * 13, g.y - sin * 10 - pyv * 13,
+        ])
+        .fill({ color: 0x38BDF8, alpha: alpha * 0.32 })
+        .stroke({ width: 1.5, color: 0xF4F4F0, alpha });
+    }
+
+    if (isDashing) {
+      upperBody.alpha = 0.72;
+      dashGfx
+        .circle(px, py, 20)
+        .stroke({ width: 2, color: 0x38BDF8, alpha: 0.85 });
+    } else {
+      upperBody.alpha = 1.0;
+    }
+
+    // 2. Auto-hiding overhead cooldown bar (ONLY visible while dashCooldown > 0)
+    if (dashCooldown > 0) {
+      const w = 28;
+      const h = 4;
+      const bx = px - w * 0.5;
+      const by = py - 30;
+      const prog = Math.max(0, Math.min(1, 1 - dashCooldown / (dashMaxCooldown || 3.5)));
+      dashGfx
+        .rect(bx, by, w, h)
+        .fill({ color: COLORS.floorBase, alpha: 0.9 })
+        .stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.9 });
+      if (prog > 0.02) {
+        dashGfx
+          .rect(bx + 1, by + 1, (w - 2) * prog, h - 2)
+          .fill({ color: COLORS.playerArmor, alpha: 0.95 });
+      }
+    } else if (readyFlashTimer > 0) {
+      const alpha = readyFlashTimer / 0.18;
+      const fy = py - 30;
+      dashGfx
+        .poly([px, fy - 5, px + 5, fy, px, fy + 5, px - 5, fy])
+        .fill({ color: COLORS.playerArmor, alpha });
+    }
+  }
+
   return {
     root,
     upperBody,
     cloakGfx,
     tetherGfx,
     slashGfx,
+    dashGfx,
     parryRing,
     crownHalo,
     chevrons,
     drawRings,
     setCrownTheme,
     setArmoredRam,
+    renderPhaseDash,
     updateWeaponMorph,
     renderCloak,
     renderTether,
@@ -1450,6 +1509,7 @@ export function createMutationFxLayer(worldContainer) {
   const shardGfx = new PIXI.Graphics();
   const echoGfx = new PIXI.Graphics();
   const orbitalGfx = new PIXI.Graphics();
+  const lockBracketGfx = new PIXI.Graphics();
 
   layer.addChild(wellGfx);
   layer.addChild(wireGfx);
@@ -1461,6 +1521,7 @@ export function createMutationFxLayer(worldContainer) {
   layer.addChild(shardGfx);
   layer.addChild(echoGfx);
   layer.addChild(orbitalGfx);
+  layer.addChild(lockBracketGfx);
 
   const wires = []; // max 4
   const phantoms = []; // max 12
@@ -1597,6 +1658,36 @@ export function createMutationFxLayer(worldContainer) {
         .fill({ color: col })
         .stroke({ width: 1, color: COLORS.playerArmor });
     }
+  }
+
+  function renderLockBracket(target, parryReady = false, tier = 1) {
+    lockBracketGfx.clear();
+    if (!target) return;
+    const col = parryReady
+      ? (tier >= 3 ? COLORS.tier3 : COLORS.coreAccent)
+      : COLORS.playerArmor;
+    const alpha = parryReady ? 0.96 : 0.55;
+    const pad = (target.radius || 16) + 7;
+    const len = 7;
+
+    if (target.kind === 'prop') {
+      lockBracketGfx
+        .poly([target.x, target.y - pad, target.x + pad, target.y, target.x, target.y + pad, target.x - pad, target.y])
+        .stroke({ width: parryReady ? 2 : 1.3, color: col, alpha });
+      return;
+    }
+
+    const x0 = target.x - pad;
+    const x1 = target.x + pad;
+    const y0 = target.y - pad;
+    const y1 = target.y + pad;
+
+    lockBracketGfx
+      .moveTo(x0, y0 + len).lineTo(x0, y0).lineTo(x0 + len, y0)
+      .moveTo(x1 - len, y0).lineTo(x1, y0).lineTo(x1, y0 + len)
+      .moveTo(x0, y1 - len).lineTo(x0, y1).lineTo(x0 + len, y1)
+      .moveTo(x1 - len, y1).lineTo(x1, y1).lineTo(x1, y1 - len)
+      .stroke({ width: parryReady ? 2.2 : 1.5, color: col, alpha });
   }
 
   function clearAll() {
@@ -1845,6 +1936,7 @@ export function createMutationFxLayer(worldContainer) {
     spawnNovaRing,
     spawnPhantomStepCut,
     renderCrownOrbitals,
+    renderLockBracket,
     spawnStaticBolt,
     spawnShockRing,
     spawnBlinkAfterimages,

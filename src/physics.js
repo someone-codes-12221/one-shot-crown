@@ -161,17 +161,19 @@ export function applyMagneticYank(bullet, playerX, playerY, dt) {
 }
 
 export function checkParryCatch(bullet, player, parryScale = 1) {
-  if (!bullet.active || bullet.capturedBy || player.parryActiveTimer <= 0) {
+  if (!bullet.active || bullet.capturedBy) return false;
+  if (player.parryActiveTimer <= 0 && (player.parryBufferTimer || 0) <= 0) {
     return false;
   }
   if (player.crownId !== 'twin' && player.parryAlreadyHit) {
     return false;
   }
-  if (bullet._lastParriedSlash === player.slashCount && player.slashCount > 0) {
+  if (bullet._lastParriedSlash === player.slashCount && player.slashCount > 0 && player.parryBufferTimer <= 0) {
     return false;
   }
+  const dashBonus = (player.dashParryWindow || 0) > 0 ? 1.10 : 1.0;
   const dist = Math.hypot(bullet.x - player.x, bullet.y - player.y);
-  return dist <= PARRY_CONFIG.catchRadius * parryScale;
+  return dist <= PARRY_CONFIG.catchRadius * parryScale * dashBonus;
 }
 
 export function applyHeavySnapGrapple(player, bullet, allSegments, dt, grappleSpeed = 540) {
@@ -216,30 +218,121 @@ export function checkArmoredRamEnemies(player, enemies, allSegments, onRamHit) {
   }
 }
 
-export function computeParryRedirectAngle(input, player, bullet, bossState = null, rallyAssist = false) {
-  const baseAngle = typeof player.moveAngle === 'number' ? player.moveAngle : -Math.PI / 2;
+export function findParryLockTarget(player, bullet, enemies, gates = [], pillars = [], aimAngle = null, excludedIds = null) {
+  const baseAngle = aimAngle !== null ? aimAngle : (typeof player.moveAngle === 'number' ? player.moveAngle : -Math.PI / 2);
+  const originX = bullet?.active ? bullet.x : player.x;
+  const originY = bullet?.active ? bullet.y : player.y;
 
-  // Optional Room 10 Rally Lock-On Assist (35-deg / 0.62 rad cone around player.moveAngle)
-  if (rallyAssist && bossState?.active && bossState.alive) {
-    const leadX = bossState.x + bossState.vx * 0.14;
-    const bossAngle = Math.atan2(bossState.y - bullet.y, leadX - bullet.x);
-    const diff = Math.abs(Math.atan2(Math.sin(bossAngle - baseAngle), Math.cos(bossAngle - baseAngle)));
-    if (diff <= 0.62) {
-      return bossAngle + (Math.random() * 2 - 1) * 0.032;
+  let bestEnemy = null;
+  let bestScore = Infinity;
+
+  if (enemies) {
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.alive || e.spawningTimer > 0) continue;
+      if (excludedIds && excludedIds.has(e.uid)) continue;
+      const dx = e.x - originX;
+      const dy = e.y - originY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 760 || dist < 1) continue;
+      const ang = Math.atan2(dy, dx);
+      const absDiff = Math.abs(Math.atan2(Math.sin(ang - baseAngle), Math.cos(ang - baseAngle)));
+      if (absDiff > 0.45) continue; // +/- 26 deg sniper cone
+      const score = absDiff * 2.2 + (dist / 800) * 0.6 + (e.isApex ? -0.08 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        bestEnemy = e;
+      }
     }
   }
 
-  return baseAngle + (Math.random() * 2 - 1) * 0.085;
+  if (bestEnemy) {
+    const predX = Math.max(30, Math.min(510, bestEnemy.x + (bestEnemy.vx || 0) * 0.07));
+    const predY = Math.max(30, Math.min(930, bestEnemy.y + (bestEnemy.vy || 0) * 0.07));
+    return {
+      kind: 'enemy',
+      id: bestEnemy.uid,
+      x: bestEnemy.x,
+      y: bestEnemy.y,
+      radius: bestEnemy.radius,
+      angle: Math.atan2(predY - originY, predX - originX),
+    };
+  }
+
+  // Interactive Prop Fallback (+/- 16 deg = 0.28 rad)
+  let bestProp = null;
+  let bestPropScore = Infinity;
+  for (let i = 0; i < gates.length; i++) {
+    const g = gates[i];
+    const mx = (g.ax + g.bx) * 0.5;
+    const my = (g.ay + g.by) * 0.5;
+    const ang = Math.atan2(my - originY, mx - originX);
+    const absDiff = Math.abs(Math.atan2(Math.sin(ang - baseAngle), Math.cos(ang - baseAngle)));
+    if (absDiff <= 0.28 && absDiff < bestPropScore) {
+      bestPropScore = absDiff;
+      bestProp = { kind: 'prop', id: g.id, x: mx, y: my, radius: 18, angle: ang };
+    }
+  }
+  for (let i = 0; i < pillars.length; i++) {
+    const p = pillars[i];
+    const ang = Math.atan2(p.cy - originY, p.cx - originX);
+    const absDiff = Math.abs(Math.atan2(Math.sin(ang - baseAngle), Math.cos(ang - baseAngle)));
+    if (absDiff <= 0.28 && absDiff < bestPropScore) {
+      bestPropScore = absDiff;
+      bestProp = { kind: 'prop', id: p.id, x: p.cx, y: p.cy, radius: p.r || 24, angle: ang };
+    }
+  }
+  return bestProp;
+}
+
+export function computeParryRedirectAngle(input, player, bullet, bossState = null, rallyAssist = false, lockContext = null) {
+  const baseAngle = typeof player.moveAngle === 'number' ? player.moveAngle : -Math.PI / 2;
+
+  // Room 10 Boss Rally Lock-On Assist (Zero RNG)
+  if (bossState?.active && bossState.alive) {
+    if (rallyAssist) {
+      const leadX = bossState.x + bossState.vx * 0.14;
+      const bossAngle = Math.atan2(bossState.y - bullet.y, leadX - bullet.x);
+      const diff = Math.abs(Math.atan2(Math.sin(bossAngle - baseAngle), Math.cos(bossAngle - baseAngle)));
+      if (diff <= 0.62) {
+        return { angle: bossAngle, lockedId: null };
+      }
+    }
+    return { angle: baseAngle, lockedId: null };
+  }
+
+  // Sniper-Cone Lock (Zero Parry RNG)
+  if (lockContext) {
+    const target = findParryLockTarget(
+      player,
+      bullet,
+      lockContext.enemies,
+      lockContext.gates,
+      lockContext.pillars,
+      baseAngle,
+      lockContext.excludedIds
+    );
+    if (target) {
+      return { angle: target.angle, lockedId: target.kind === 'enemy' ? target.id : null };
+    }
+    if (lockContext.excludedIds && lockContext.excludedIds.size > 0) {
+      return { angle: baseAngle + 0.05, lockedId: null };
+    }
+  }
+
+  return { angle: baseAngle, lockedId: null };
 }
 
 export function checkTier3SelfHit(bullet, player) {
   if (
     !bullet.active ||
+    bullet.safeClear ||
     bullet.capturedBy ||
     bullet.hostileToPlayer ||
     bullet.tier !== 3 ||
     bullet.parryGraceTimer > 0 ||
-    player.parryActiveTimer > 0
+    player.parryActiveTimer > 0 ||
+    player.dashTimer > 0
   ) {
     return false;
   }
@@ -248,7 +341,7 @@ export function checkTier3SelfHit(bullet, player) {
 }
 
 export function checkHostileBulletHit(bullet, player) {
-  if (!bullet.active || bullet.capturedBy || !bullet.hostileToPlayer || player.parryActiveTimer > 0) {
+  if (!bullet.active || bullet.safeClear || bullet.capturedBy || !bullet.hostileToPlayer || player.parryActiveTimer > 0 || player.dashTimer > 0) {
     return false;
   }
   const dist = Math.hypot(bullet.x - player.x, bullet.y - player.y);

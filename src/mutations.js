@@ -114,6 +114,7 @@ export const MUTATIONS = [
         const hasPhantomStep = ctx.hasSynergy?.('phantom_step');
         ctx.mutState.blinkCd = hasPhantomStep ? 1.9 : 3.0;
         if (hasPhantomStep) {
+          ctx.resetDashCooldown?.();
           ctx.mutationFx.spawnPhantomStepCut(oldX, oldY, ctx.player.x, ctx.player.y);
           ctx.sliceEnemiesAlongSegment?.(oldX, oldY, ctx.player.x, ctx.player.y, 18);
         }
@@ -407,11 +408,11 @@ export const MUTATIONS = [
   },
   {
     id: 'ricochet_blade',
-    name: 'PARRY DASH',
+    name: 'BLADE PHASE',
     rarity: 'COMMON',
-    hookTag: 'ON PARRY',
+    hookTag: 'ON DASH',
     color: '#FDE047',
-    desc: 'Parrying bursts you 82px along your move vector with 0.18s i-frames, slicing Darts & Lances.',
+    desc: 'Phase Dash slices Darts, Lances & Vex cleanly (knocks back Aegis), widens Dash-Parry to 0.14s, and cuts cooldown -25%.',
     iconSvg: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#FDE047" stroke-width="2"><path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 5v14"/></svg>',
     hooks: {
       onRoomStart(ctx) {
@@ -419,16 +420,6 @@ export const MUTATIONS = [
       },
       onReset(ctx) {
         ctx.mutState.parryDashCd = 0;
-      },
-      onTick(ctx) {
-        if ((ctx.mutState.parryDashCd || 0) > 0) {
-          ctx.mutState.parryDashCd = Math.max(0, ctx.mutState.parryDashCd - ctx.dt);
-        }
-      },
-      onParry(ctx) {
-        if (!ctx.parrySuccess || (ctx.mutState.parryDashCd || 0) > 0) return;
-        ctx.mutState.parryDashCd = 0.35;
-        ctx.triggerParryDash?.();
       },
     },
   },

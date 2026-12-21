@@ -488,6 +488,37 @@ export function createAudioEngine() {
     } catch { /* guard */ }
   }
 
+  function playDash() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(whiffNoise, null, '16n', now);
+      safeTrigger(vexSynth, 420, '32n', now);
+    } catch { /* guard */ }
+  }
+
+  function playDashParry() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(parrySub, 'B0', '8n', now);
+      safeTrigger(parryClang, 1318.51, '8n', now);
+      safeTrigger(clearSynth, ['E5', 'B5'], '16n', now + 0.03);
+    } catch { /* guard */ }
+  }
+
+  function playGreedPick() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(hurtSub, 'D2', '16n', now);
+      safeTrigger(bounceSynth, 622.25, '16n', now + 0.035);
+    } catch { /* guard */ }
+  }
+
   function setMuted(nextMuted) {
     muted = !!nextMuted;
     try {
@@ -553,6 +584,9 @@ export function createAudioEngine() {
     playPillarShatter,
     playEchoSlash,
     playGlassNova,
+    playDash,
+    playDashParry,
+    playGreedPick,
     setMuted,
     toggleMute,
     isMuted,
