@@ -1,0 +1,1415 @@
+import * as PIXI from 'pixi.js';
+import gsap from 'gsap';
+import {
+  ARENA_WIDTH,
+  ARENA_HEIGHT,
+  ARENA_BOUNDS,
+  DRAFT_ROOMS,
+  COLORS,
+  TIER_CONFIG,
+  PHYSICS_CONFIG,
+  BULLET_CONFIG,
+  PARRY_CONFIG,
+  SLOWMO_CONFIG,
+  BOSS_CONFIG,
+} from './config.js';
+import { ROOMS } from './arenas.js';
+import {
+  ENEMY_TYPES,
+  findFairSpawnPosition,
+  createEnemyInstance,
+  updateEnemyAI,
+} from './enemies.js';
+import {
+  buildArenaContainer,
+  createPlayerRig,
+  createEnemyRig,
+  createBulletRig,
+  createSparkPool,
+  createDustPool,
+  createAimLaser,
+  createJoystickVisual,
+  createMutationFxLayer,
+} from './sprites.js';
+import { createBossRig } from './bossVisuals.js';
+import { createArbiterBoss } from './boss.js';
+import { createInputController } from './input.js';
+import {
+  resolveCircleArenaSegments,
+  separateEnemies,
+  stepBulletPhysics,
+  stepSecondaryProjectiles,
+  castAimRay,
+  applyMagneticYank,
+  checkParryCatch,
+  computeParryRedirectAngle,
+  checkTier3SelfHit,
+  checkHostileBulletHit,
+  checkPlayerEnemyContact,
+  checkLanceBeamHit,
+  checkBossCleaveHit,
+} from './physics.js';
+import { createPlayer, createBullet } from './entities.js';
+import { createFxManager } from './fx.js';
+import { createAudioEngine } from './audio.js';
+import { createHookBus } from './hooks.js';
+import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js';
+import { createDraftAndHudUI } from './ui.js';
+import { createDebugConsole } from './debugConsole.js';
+import { createRunRNG } from './rng.js';
+import { createRecordsManager } from './records.js';
+
+const KILL_POINTS = { DART: 100, AEGIS: 180, LANCE: 180, VEX: 220 };
+
+function showBootError(container, err) {
+  console.error('ONE-SHOT CROWN bootstrap failed:', err);
+  if (!container) return;
+  const box = document.createElement('div');
+  box.style.cssText =
+    'position:absolute;inset:16px;z-index:99;padding:16px;background:rgba(12,14,19,0.95);border:1px solid #E63946;color:#F4F4F0;font:12px/1.45 monospace;overflow:auto;user-select:text;';
+  box.innerHTML = `<div style="color:#E63946;font-weight:700;margin-bottom:8px;">BOOT ERROR</div><pre style="white-space:pre-wrap;color:#E4E7F0;">${String(err?.stack || err?.message || err)}</pre>`;
+  container.appendChild(box);
+}
+
+async function bootstrap() {
+  const canvasFrame = document.getElementById('canvas-frame');
+  if (!canvasFrame) {
+    throw new Error('Missing #canvas-frame element in index.html');
+  }
+
+  try {
+    const app = new PIXI.Application();
+    await app.init({
+      width: ARENA_WIDTH,
+      height: ARENA_HEIGHT,
+      backgroundColor: COLORS.floorBase,
+      antialias: true,
+      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      autoDensity: true,
+      preference: 'webgl',
+    });
+
+    canvasFrame.appendChild(app.canvas);
+
+    const worldContainer = new PIXI.Container();
+    const overlayContainer = new PIXI.Container();
+    app.stage.addChild(worldContainer);
+    app.stage.addChild(overlayContainer);
+
+    const arena = buildArenaContainer();
+    worldContainer.addChild(arena.container);
+
+    const aimLaser = createAimLaser(worldContainer);
+    const dustPool = createDustPool(worldContainer);
+    const mutationFx = createMutationFxLayer(worldContainer);
+    const beamLayer = new PIXI.Container();
+    const enemyLayer = new PIXI.Container();
+
+    const playerRig = createPlayerRig();
+    worldContainer.addChild(playerRig.cloakGfx);
+    worldContainer.addChild(playerRig.tetherGfx);
+
+    const bulletRig = createBulletRig();
+    worldContainer.addChild(bulletRig.trailGfx);
+
+    worldContainer.addChild(beamLayer);
+    worldContainer.addChild(enemyLayer);
+    worldContainer.addChild(playerRig.root);
+    worldContainer.addChild(bulletRig.bodyRoot);
+    worldContainer.addChild(playerRig.slashGfx);
+    const sparks = createSparkPool(worldContainer);
+
+    const bossRig = createBossRig(worldContainer, enemyLayer, beamLayer);
+    const boss = createArbiterBoss(bossRig);
+
+    const fx = createFxManager(worldContainer, overlayContainer);
+    const audio = createAudioEngine();
+    const joystickVisual = createJoystickVisual(overlayContainer);
+
+    const player = createPlayer(playerRig, dustPool);
+    const bullet = createBullet(bulletRig, sparks);
+    const inputCtrl = createInputController(app.canvas);
+
+    const hookBus = createHookBus();
+    const mutMgr = createMutationManager(hookBus);
+    const rng = createRunRNG();
+    const recordsMgr = createRecordsManager();
+
+    // HUD & Overlay Elements
+    const desktopHearts = document.getElementById('desktop-hearts');
+    const mobileHearts = document.getElementById('mobile-hearts');
+    const desktopRoom = document.getElementById('desktop-room');
+    const mobileRoom = document.getElementById('mobile-room');
+    const desktopEnemies = document.getElementById('desktop-enemies');
+    const mobileEnemies = document.getElementById('mobile-enemies');
+    const desktopBulletState = document.getElementById('desktop-bullet-state');
+    const desktopParryChain = document.getElementById('desktop-parry-chain');
+    const mobileParryChain = document.getElementById('mobile-parry-chain');
+    const desktopTierBadge = document.getElementById('desktop-tier-badge');
+    const mobileTierBadge = document.getElementById('mobile-tier-badge');
+    const desktopTierFill = document.getElementById('desktop-tier-fill');
+    const desktopInputMode = document.getElementById('desktop-input-mode');
+    const desktopFps = document.getElementById('desktop-fps');
+    const desktopSubsteps = document.getElementById('desktop-substeps');
+    const desktopMuteBtn = document.getElementById('desktop-mute-btn');
+    const desktopPauseBtn = document.getElementById('desktop-pause-btn');
+    const mobilePauseBtn = document.getElementById('mobile-pause-btn');
+
+    const roomBanner = document.getElementById('room-banner');
+    const roomBannerSub = document.getElementById('room-banner-sub');
+    const roomBannerTitle = document.getElementById('room-banner-title');
+
+    const gameoverOverlay = document.getElementById('gameover-overlay');
+    const victoryOverlay = document.getElementById('victory-overlay');
+    const goScore = document.getElementById('go-score');
+    const goRoom = document.getElementById('go-room');
+    const goKills = document.getElementById('go-kills');
+    const goChain = document.getElementById('go-chain');
+    const vicScore = document.getElementById('vic-score');
+    const vicTime = document.getElementById('vic-time');
+    const vicKills = document.getElementById('vic-kills');
+    const vicChain = document.getElementById('vic-chain');
+    const retryBtn = document.getElementById('retry-btn');
+    const playAgainBtn = document.getElementById('play-again-btn');
+
+    // Run & Room State Machine
+    let gameState = 'TITLE'; // TITLE | SPAWNING | BOSS_INTRO | COMBAT | ROOM_CLEAR | DRAFT | BOSS_DEFEAT | GAME_OVER | VICTORY
+    let currentRoomIndex = 0;
+    let currentWaveIndex = 0;
+    let loopCount = 1;
+    let score = 0;
+    let runElapsedSec = 0;
+    let tookDamageThisRoom = false;
+    let overdriveEdgeMult = 1.0;
+    let stateTimer = 0;
+    let introElapsed = 0;
+    let introSlitPlayed = false;
+    let introChevronsPlayed = [false, false, false];
+    let totalKills = 0;
+    let enemies = [];
+    let debugSpeedMult = 1.0;
+
+    let elapsed = 0;
+    let fpsTimer = 0;
+    let frameCounter = 0;
+    let lastSubsteps = 0;
+    let slowmoBudget = SLOWMO_CONFIG.maxBudget;
+
+    let lastUiHp = -1;
+    let lastUiLoaded = null;
+    let lastUiChain = -1;
+    let lastUiTier = -1;
+    let lastUiMode = '';
+    let lastUiRoomKey = '';
+    let lastUiEnemies = -1;
+    let lastMutSignature = '';
+
+    const ui = createDraftAndHudUI({
+      onAudioChange: (muted) => {
+        audio.setMuted(muted);
+        updateMuteButtons();
+      },
+      onHapticsChange: (enabled) => {
+        fx.setHapticsEnabled(enabled);
+      },
+      onPauseChange: (paused) => {
+        inputCtrl.setDisabled(paused || dbg.isOpen() || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE');
+      },
+      onStartRun: (isDaily) => startNewRun(isDaily),
+      onRestart: () => startNewRun(rng.isDaily()),
+      onReturnToTitle: () => enterTitleState(),
+      onEnterOverdrive: () => enterOverdriveLoop(),
+    });
+
+    audio.setMuted(ui.settings.audioMuted);
+    fx.setHapticsEnabled(ui.settings.haptics);
+    ui.syncRecords(recordsMgr.getRecords());
+
+    function updateMuteButtons() {
+      const muted = audio.isMuted();
+      if (desktopMuteBtn) {
+        desktopMuteBtn.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
+        desktopMuteBtn.classList.toggle('is-muted', muted);
+      }
+    }
+    updateMuteButtons();
+
+    desktopMuteBtn?.addEventListener('click', () => {
+      const muted = audio.toggleMute();
+      ui.setAudioMuted(muted);
+      updateMuteButtons();
+    });
+
+    desktopPauseBtn?.addEventListener('click', () => {
+      if (ui.isPauseOpen()) ui.closePause();
+      else ui.openPause();
+    });
+    mobilePauseBtn?.addEventListener('click', () => {
+      if (ui.isPauseOpen()) ui.closePause();
+      else ui.openPause();
+    });
+
+    const dbg = createDebugConsole(overlayContainer, (isOpen) => {
+      inputCtrl.setDisabled(isOpen || ui.isPauseOpen() || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE');
+    });
+
+    // Esc toggles Pause/Options ONLY when Debug Console is closed
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && !dbg.isOpen()) {
+        if (ui.isRecordsOpen()) {
+          ui.closeRecords();
+          return;
+        }
+        if (gameState === 'GAME_OVER' || gameState === 'VICTORY' || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE') {
+          return;
+        }
+        if (ui.isPauseOpen()) ui.closePause();
+        else ui.openPause();
+      }
+    });
+
+    // Auto-Pause Safety on tab switch / app background / window blur
+    function handleAutoPause() {
+      if (gameState === 'COMBAT' || gameState === 'SPAWNING') {
+        inputCtrl.clearAllKeys();
+        if (!ui.isPauseOpen() && !dbg.isOpen()) {
+          ui.openPause();
+        }
+      }
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) handleAutoPause();
+    });
+    window.addEventListener('blur', handleAutoPause);
+
+    function getScoreMultiplier() {
+      return 1 + Math.min(player.state.parryChain, 12) * 0.25;
+    }
+
+    function addScore(points, pop = false) {
+      score += Math.round(points);
+      ui.updateScoreHud(score, getScoreMultiplier(), pop);
+    }
+
+    function getContinuousRoomNumber() {
+      return (loopCount - 1) * 10 + (currentRoomIndex + 1);
+    }
+
+    function pushBulletOutOfWalls() {
+      if (!bullet.state.active) return;
+      resolveCircleArenaSegments(bullet.state, arena.getActiveSegments());
+    }
+
+    function teleportPlayerSafe(tx, ty) {
+      player.state.x = tx;
+      player.state.y = ty;
+      resolveCircleArenaSegments(player.state, arena.getActiveSegments());
+    }
+
+    function buildHookCtx(extra = {}) {
+      return {
+        player: player.state,
+        bullet: bullet.state,
+        bulletCtrl: bullet,
+        enemies,
+        boss: boss.state,
+        mutState: mutMgr.mutState,
+        mutationFx,
+        sparks,
+        audio,
+        pushBulletOutOfWalls,
+        teleportPlayerSafe,
+        killEnemy,
+        ...extra,
+      };
+    }
+
+    function syncPlayerParryScale() {
+      const base = mutMgr.hasMutation('overclocked_ring') ? 1.25 : 1.0;
+      player.state.parryScale = base * overdriveEdgeMult;
+    }
+
+    function killEnemy(enemy, isShieldShatter = false) {
+      if (!enemy.alive) return;
+      enemy.alive = false;
+      totalKills += 1;
+
+      const basePts = KILL_POINTS[enemy.type] || 100;
+      addScore(basePts * getScoreMultiplier(), true);
+
+      if (enemy.capturedBullet) {
+        enemy.capturedBullet = false;
+        bullet.coolHostileToSafe();
+      }
+
+      const bLen = Math.hypot(bullet.state.vx, bullet.state.vy) || 1;
+      const dirX = bullet.state.vx / bLen;
+      const dirY = bullet.state.vy / bLen;
+      const spec = ENEMY_TYPES[enemy.type];
+      fx.triggerEnemyKill(enemy.x, enemy.y, dirX, dirY, spec.shatterColors, isShieldShatter);
+
+      if (isShieldShatter) audio.playShieldClang();
+      else audio.playEnemyKill();
+
+      enemy.rig.destroy();
+      hookBus.emit('onKill', buildHookCtx({ enemy, isShieldShatter }));
+    }
+
+    function clearAllEnemies() {
+      for (const e of enemies) e.rig.destroy();
+      enemies = [];
+    }
+
+    function showRoomBanner(roomDef) {
+      if (!roomBanner) return;
+      roomBannerSub.textContent = loopCount > 1
+        ? `OVERDRIVE L${loopCount} · ${roomDef.subtitle}`
+        : roomDef.subtitle;
+      roomBannerTitle.textContent = roomDef.title;
+      gsap.killTweensOf(roomBanner);
+      gsap.fromTo(
+        roomBanner,
+        { opacity: 0, y: -12 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.25,
+          ease: 'power2.out',
+          onComplete: () => {
+            gsap.to(roomBanner, {
+              opacity: 0,
+              y: -8,
+              duration: 0.3,
+              delay: 0.65,
+              ease: 'power2.in',
+            });
+          },
+        }
+      );
+    }
+
+    function spawnWave(waveSpec, layoutKey) {
+      const extraTotal = loopCount === 1 ? 0 : loopCount === 2 ? 1 : 2;
+      let extraAdded = 0;
+
+      for (const group of waveSpec) {
+        let count = group.count;
+        if (extraAdded < extraTotal) {
+          count += 1;
+          extraAdded += 1;
+        }
+        for (let i = 0; i < count; i++) {
+          const pos = findFairSpawnPosition(
+            player.state.x,
+            player.state.y,
+            layoutKey,
+            group.type,
+            enemies,
+            rng.next
+          );
+          const rig = createEnemyRig(group.type, enemyLayer, beamLayer);
+          const enemy = createEnemyInstance(group.type, pos.x, pos.y, rig, loopCount);
+          enemies.push(enemy);
+        }
+      }
+      audio.playSpawn();
+    }
+
+    function enterTitleState() {
+      gsap.killTweensOf(roomBanner);
+      if (roomBanner) roomBanner.style.opacity = '0';
+      gameoverOverlay?.classList.add('hidden');
+      victoryOverlay?.classList.add('hidden');
+      ui.closePause();
+      ui.closeRecords();
+
+      clearAllEnemies();
+      mutationFx.clearAll();
+      boss.reset();
+      fx.reset();
+      player.resetRun();
+      playerRig.root.visible = false;
+      playerRig.cloakGfx.visible = false;
+      aimLaser.update(false, null, 0);
+
+      arena.setLayout('open');
+      // Autonomous ambient Crown Bullet bouncing in background
+      bullet.fire(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.45, -0.78);
+      bullet.state.speed = 460;
+      bullet.state.vx = Math.cos(-0.78) * 460;
+      bullet.state.vy = Math.sin(-0.78) * 460;
+
+      gameState = 'TITLE';
+      inputCtrl.setDisabled(true);
+      ui.syncRecords(recordsMgr.getRecords());
+      ui.showTitle();
+    }
+
+    function startRoom(roomIdx, skipBossIntro = false) {
+      clearAllEnemies();
+      mutationFx.clearAll();
+      boss.reset();
+
+      currentRoomIndex = roomIdx;
+      currentWaveIndex = 0;
+      tookDamageThisRoom = false;
+      const roomDef = ROOMS[currentRoomIndex];
+
+      bullet.recall();
+      bullet.resetRoomModifiers();
+      player.reloadForRoom();
+      audio.setYankActive(false);
+
+      arena.setLayout(roomDef.layout);
+      ui.updatePacingHud(roomDef.room, loopCount);
+      syncPlayerParryScale();
+      hookBus.emit('onRoomStart', buildHookCtx({ roomNum: roomDef.room }));
+
+      if (roomDef.isBoss) {
+        boss.spawn(loopCount);
+        if (skipBossIntro) {
+          player.state.x = 270;
+          player.state.y = 770;
+          gameState = 'COMBAT';
+          inputCtrl.setDisabled(dbg.isOpen() || ui.isPauseOpen());
+        } else {
+          gameState = 'BOSS_INTRO';
+          introElapsed = 0;
+          introSlitPlayed = false;
+          introChevronsPlayed = [false, false, false];
+          inputCtrl.setDisabled(true);
+          bossRig.playCutIn();
+        }
+        return;
+      }
+
+      showRoomBanner(roomDef);
+      gameState = 'SPAWNING';
+      stateTimer = 0.35;
+    }
+
+    function openMutationDraft(roomNum, onDone) {
+      gameState = 'DRAFT';
+      inputCtrl.setDisabled(true);
+      audio.playDraftOpen();
+      const cards = mutMgr.rollDraftCards(roomNum, rng.next);
+      ui.openDraft(roomNum, cards, (chosen) => {
+        if (chosen.id === '__od_vitality') {
+          player.state.maxHp += 1;
+          player.state.hp = player.state.maxHp;
+          audio.playHeal();
+        } else if (chosen.id === '__od_thrust') {
+          player.state.moveSpeedMult = +(player.state.moveSpeedMult * 1.12).toFixed(3);
+          audio.playCardPick();
+        } else if (chosen.id === '__od_edge') {
+          overdriveEdgeMult = +(overdriveEdgeMult * 1.15).toFixed(3);
+          syncPlayerParryScale();
+          addScore(2500, true);
+          audio.playCardPick();
+        } else {
+          mutMgr.grantMutation(chosen.id);
+          syncPlayerParryScale();
+          audio.playCardPick();
+        }
+        inputCtrl.setDisabled(dbg.isOpen() || ui.isPauseOpen());
+        onDone?.();
+      });
+    }
+
+    function onRoomCleared(roomNum) {
+      if (!tookDamageThisRoom) {
+        const bonus = 500 * loopCount;
+        addScore(bonus, true);
+        ui.showFlawlessToast(bonus);
+      }
+
+      hookBus.emit('onRoomClear', buildHookCtx({ roomNum }));
+      if (DRAFT_ROOMS.includes(roomNum)) {
+        openMutationDraft(roomNum, () => {
+          startRoom(roomNum);
+        });
+      } else if (roomNum < ROOMS.length) {
+        startRoom(roomNum);
+      }
+    }
+
+    function startNewRun(isDaily = false) {
+      rng.setMode(isDaily);
+      recordsMgr.recordRunStart();
+      ui.setDailyModeBadge(isDaily);
+
+      gsap.killTweensOf(roomBanner);
+      if (roomBanner) roomBanner.style.opacity = '0';
+      gameoverOverlay?.classList.add('hidden');
+      victoryOverlay?.classList.add('hidden');
+      ui.closePause();
+      ui.closeRecords();
+
+      clearAllEnemies();
+      mutationFx.clearAll();
+      boss.reset();
+      fx.reset();
+      bullet.recall();
+      bullet.resetRoomModifiers();
+      player.resetRun();
+      audio.setYankActive(false);
+
+      mutMgr.clearAll();
+      hookBus.emit('onReset', buildHookCtx());
+      overdriveEdgeMult = 1.0;
+      syncPlayerParryScale();
+
+      loopCount = 1;
+      score = 0;
+      runElapsedSec = 0;
+      totalKills = 0;
+      slowmoBudget = SLOWMO_CONFIG.maxBudget;
+      lastUiHp = -1;
+      ui.updateScoreHud(0, 1.0, false);
+
+      ui.hideTitle(() => {
+        inputCtrl.setDisabled(dbg.isOpen());
+        startRoom(0);
+      });
+    }
+
+    function enterOverdriveLoop() {
+      victoryOverlay?.classList.add('hidden');
+      loopCount += 1;
+      player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
+      lastUiHp = -1;
+      startRoom(0);
+    }
+
+    retryBtn?.addEventListener('click', () => startNewRun(rng.isDaily()));
+    playAgainBtn?.addEventListener('click', () => startNewRun(rng.isDaily()));
+
+    function renderHearts(container, hp, shake) {
+      if (!container) return;
+      const nodes = container.querySelectorAll('.heart-diamond');
+      nodes.forEach((el, idx) => {
+        const isFull = idx < hp;
+        el.classList.toggle('full', isFull);
+        el.classList.toggle('lost', !isFull);
+      });
+      if (shake) {
+        gsap.fromTo(
+          container,
+          { x: -4 },
+          { x: 0, duration: 0.28, ease: 'elastic.out(1, 0.3)' }
+        );
+      }
+    }
+
+    function applyPlayerDamage() {
+      if (!player.takeDamage()) return;
+      tookDamageThisRoom = true;
+      mutMgr.mutState.siphonCount = 0;
+      renderHearts(desktopHearts, player.state.hp, true);
+      renderHearts(mobileHearts, player.state.hp, true);
+      audio.playPlayerHurt();
+
+      if (!player.state.alive) {
+        fx.triggerPlayerShatter(player.state.x, player.state.y);
+        fx.setTargetTimeScale(0.35);
+        audio.setYankActive(false);
+
+        const contRoom = getContinuousRoomNumber();
+        const newBests = recordsMgr.commitRun({
+          score,
+          continuousRoom: contRoom,
+          loopCount,
+          bestChain: player.state.bestParryChain,
+          isDaily: rng.isDaily(),
+        });
+        ui.syncRecords(recordsMgr.getRecords());
+        ui.setNewBestBadges('go', newBests);
+
+        gameState = 'GAME_OVER';
+        stateTimer = 0.45;
+        if (goScore) goScore.textContent = String(score);
+        if (goRoom) goRoom.textContent = loopCount > 1 ? `L${loopCount} · R0${currentRoomIndex + 1}` : String(contRoom).padStart(2, '0');
+        if (goKills) goKills.textContent = String(totalKills).padStart(2, '0');
+        if (goChain) goChain.textContent = `x${player.state.bestParryChain}`;
+      } else {
+        fx.triggerPlayerHurt();
+      }
+    }
+
+    function getSafeMuzzleOrigin() {
+      const raw = player.getMuzzlePosition();
+      const pad = BULLET_CONFIG.radius + 1;
+      return {
+        x: Math.max(ARENA_BOUNDS.minX + pad, Math.min(ARENA_BOUNDS.maxX - pad, raw.x)),
+        y: Math.max(ARENA_BOUNDS.minY + pad, Math.min(ARENA_BOUNDS.maxY - pad, raw.y)),
+      };
+    }
+
+    function handleBossPhase2ReflectorsLock() {
+      arena.setLayout('arbiter_reflectors');
+      const segs = arena.getActiveSegments();
+      resolveCircleArenaSegments(player.state, segs);
+      if (bullet.state.active) {
+        resolveCircleArenaSegments(bullet.state, segs);
+      }
+    }
+
+    function triggerBossFinisherFlow(bx, by) {
+      totalKills += 1;
+      addScore(3000 * loopCount, true);
+      bullet.recall();
+      player.reloadForRoom();
+      audio.setYankActive(false);
+      fx.triggerBossFinisher(bx, by);
+      audio.playBossDefeat();
+
+      const contRoom = getContinuousRoomNumber();
+      const bossClearSec = loopCount === 1 ? runElapsedSec : null;
+      const newBests = recordsMgr.commitRun({
+        score,
+        continuousRoom: contRoom,
+        loopCount,
+        bestChain: player.state.bestParryChain,
+        isDaily: rng.isDaily(),
+        bossClearTimeSec: bossClearSec,
+      });
+      ui.syncRecords(recordsMgr.getRecords());
+      ui.setNewBestBadges('vic', newBests);
+      ui.setOverdriveButtonLoop(loopCount + 1);
+
+      gameState = 'BOSS_DEFEAT';
+      stateTimer = 1.05;
+      if (vicScore) vicScore.textContent = String(score);
+      if (vicTime) vicTime.textContent = `${runElapsedSec.toFixed(1)}s`;
+      if (vicKills) vicKills.textContent = String(totalKills).padStart(2, '0');
+      if (vicChain) vicChain.textContent = `x${player.state.bestParryChain}`;
+    }
+
+    const bossCallbacks = {
+      onBossParry: (bx, by, rallyCount) => {
+        const dirX = Math.cos(Math.atan2(player.state.y - by, player.state.x - bx));
+        const dirY = Math.sin(Math.atan2(player.state.y - by, player.state.x - bx));
+        sparks.spawnBurst(bx, by, dirX, dirY, 16, COLORS.coreAccent, 1.5);
+        fx.triggerBossParry(bx, by, dirX, dirY);
+        audio.playBossParry(rallyCount);
+      },
+      onGuardBreak: (bx, by) => {
+        addScore(1000 * loopCount, true);
+        sparks.spawnBurst(bx, by, 0, 1, 24, COLORS.coreAccent, Math.PI * 2);
+        fx.triggerBossGuardBreak(bx, by);
+        audio.playBossGuardBreak();
+      },
+      onFinisher: (bx, by) => triggerBossFinisherFlow(bx, by),
+      onPassiveChip: (bx, by) => {
+        sparks.spawnBurst(bx, by, 0, 1, 8, COLORS.playerArmor, Math.PI * 2);
+        audio.playBounce(2);
+      },
+      onBankTick: () => audio.playBossBankTick(),
+      onFeintCharge: () => audio.playBossFeintCharge(),
+      onBlink: () => audio.playBossBlink(),
+      onReflectorWarning: () => audio.playSpawn(),
+      onReflectorsLock: () => handleBossPhase2ReflectorsLock(),
+      onPhase3Enter: () => {
+        if (bullet.state.active && bullet.state.tier < 2) {
+          bullet.upgradeTier(2);
+        }
+      },
+      onCleaveWindup: () => audio.playLanceCharge(),
+      onCleaveFire: () => audio.playLanceFire(),
+    };
+
+    function syncHud(fpsValue, substeps) {
+      if (player.state.hp !== lastUiHp) {
+        lastUiHp = player.state.hp;
+        renderHearts(desktopHearts, player.state.hp, false);
+        renderHearts(mobileHearts, player.state.hp, false);
+      }
+
+      const roomNum = currentRoomIndex + 1;
+      const roomKey = `${loopCount}_${roomNum}`;
+      if (roomKey !== lastUiRoomKey) {
+        lastUiRoomKey = roomKey;
+        const rPad = String(roomNum).padStart(2, '0');
+        if (desktopRoom) desktopRoom.textContent = loopCount > 1 ? `L${loopCount} · R${rPad}` : `${rPad} / 10`;
+        if (mobileRoom) mobileRoom.textContent = loopCount > 1 ? `L${loopCount}·${rPad}` : `R${rPad}`;
+      }
+
+      const aliveCount = enemies.filter((e) => e.alive).length + (boss.state.active && boss.state.alive ? 1 : 0);
+      if (aliveCount !== lastUiEnemies) {
+        lastUiEnemies = aliveCount;
+        const ePad = String(aliveCount).padStart(2, '0');
+        if (desktopEnemies) desktopEnemies.textContent = ePad;
+        if (mobileEnemies) mobileEnemies.textContent = `E${ePad}`;
+      }
+
+      const isLoaded = player.state.isLoaded;
+      if (isLoaded !== lastUiLoaded) {
+        lastUiLoaded = isLoaded;
+        const label = isLoaded ? 'LOADED' : 'IN FLIGHT';
+        const addCls = isLoaded ? 'state-loaded' : 'state-flight';
+        const remCls = isLoaded ? 'state-flight' : 'state-loaded';
+        if (desktopBulletState) {
+          desktopBulletState.textContent = label;
+          desktopBulletState.classList.remove(remCls);
+          desktopBulletState.classList.add(addCls);
+        }
+      }
+
+      const chain = player.state.parryChain;
+      if (chain !== lastUiChain) {
+        lastUiChain = chain;
+        const chainText = `x${chain}`;
+        if (desktopParryChain) desktopParryChain.textContent = chainText;
+        if (mobileParryChain) mobileParryChain.textContent = chainText;
+        ui.updateScoreHud(score, getScoreMultiplier(), false);
+      }
+
+      const activeTier = bullet.state.active ? bullet.state.tier : 1;
+      if (activeTier !== lastUiTier) {
+        lastUiTier = activeTier;
+        const tierClass = `tier-${activeTier}`;
+        if (desktopTierBadge) {
+          desktopTierBadge.textContent = `TIER ${activeTier}`;
+          desktopTierBadge.className = `tier-badge ${tierClass}`;
+        }
+        if (mobileTierBadge) {
+          mobileTierBadge.textContent = `T${activeTier}`;
+          mobileTierBadge.className = `tier-badge ${tierClass}`;
+        }
+        if (desktopTierFill) desktopTierFill.className = `tier-bar-fill ${tierClass}`;
+      }
+
+      const modeLabel = inputCtrl.state.mode === 'touch' ? 'TOUCH' : 'PC';
+      if (modeLabel !== lastUiMode) {
+        lastUiMode = modeLabel;
+        if (desktopInputMode) desktopInputMode.textContent = modeLabel;
+      }
+
+      const owned = mutMgr.getOwnedList();
+      const mutSig = owned.map((m) => `${m.id}:${mutMgr.getStatusBadge(m.id, bullet.state)}`).join('|');
+      if (mutSig !== lastMutSignature) {
+        lastMutSignature = mutSig;
+        ui.syncActiveMutations(owned, (id) => mutMgr.getStatusBadge(id, bullet.state));
+      }
+
+      ui.updateBossHud(boss.state);
+
+      if (desktopSubsteps) desktopSubsteps.textContent = `${substeps} / frame`;
+      if (fpsValue !== null && desktopFps) desktopFps.textContent = `${fpsValue} FPS`;
+    }
+
+    // Register ALL 26 Debug Console Commands
+    dbg.registerCommand('help', 'help', 'List all commands', ({}, { print, commands }) => {
+      for (const c of commands.values()) {
+        print(`${c.usage.padEnd(28)} ${c.description}`, 'info');
+      }
+    });
+
+    dbg.registerCommand('god', 'god', 'Toggle god mode', ({}, { print }) => {
+      player.state.godMode = !player.state.godMode;
+      ui.setGodBadge(player.state.godMode);
+      print(`God mode: ${player.state.godMode ? 'ON' : 'OFF'}`, 'ok');
+    });
+
+    dbg.registerCommand('hp', 'hp <n>', 'Set player HP (1-5)', (args, { print }) => {
+      const val = parseInt(args[0], 10);
+      if (Number.isNaN(val)) return print('Usage: hp <n>', 'err');
+      player.state.maxHp = Math.max(player.state.maxHp, val);
+      player.state.hp = Math.max(0, Math.min(player.state.maxHp, val));
+      print(`HP set to ${player.state.hp}/${player.state.maxHp}`, 'ok');
+    });
+
+    dbg.registerCommand('room', 'room <1-10>', 'Warp to room 1-10', (args, { print }) => {
+      const r = parseInt(args[0], 10);
+      if (Number.isNaN(r) || r < 1 || r > ROOMS.length) return print('Room must be 1..10', 'err');
+      ui.hideTitle(() => startRoom(r - 1));
+      print(`Warped to Room ${r}`, 'ok');
+    });
+
+    dbg.registerCommand('clear', 'clear', 'Kill all active enemies', ({}, { print }) => {
+      for (const e of [...enemies]) killEnemy(e, false);
+      print('Cleared all enemies.', 'ok');
+    });
+
+    dbg.registerCommand('spawn', 'spawn <dart|aegis|lance|vex> [n]', 'Spawn enemy', (args, { print }) => {
+      const type = (args[0] || '').toUpperCase();
+      if (!ENEMY_TYPES[type]) return print('Types: dart, aegis, lance, vex', 'err');
+      const count = Math.max(1, Math.min(10, parseInt(args[1] || '1', 10) || 1));
+      const layoutKey = ROOMS[currentRoomIndex].layout;
+      for (let i = 0; i < count; i++) {
+        const pos = findFairSpawnPosition(player.state.x, player.state.y, layoutKey, type, enemies, rng.next);
+        const rig = createEnemyRig(type, enemyLayer, beamLayer);
+        enemies.push(createEnemyInstance(type, pos.x, pos.y, rig, loopCount));
+      }
+      print(`Spawned ${count}x ${type}`, 'ok');
+    });
+
+    dbg.registerCommand('tier', 'tier <1|2|3>', 'Set active bullet tier', (args, { print }) => {
+      const t = parseInt(args[0], 10);
+      if (![1, 2, 3].includes(t)) return print('Tier must be 1, 2, or 3', 'err');
+      if (!bullet.state.active) {
+        const origin = getSafeMuzzleOrigin();
+        bullet.fire(origin.x, origin.y, player.state.aimAngle);
+        player.triggerFireRecoil();
+      }
+      bullet.upgradeTier(t);
+      print(`Bullet tier set to ${t}`, 'ok');
+    });
+
+    dbg.registerCommand('reload', 'reload', 'Reload bullet to chamber', ({}, { print }) => {
+      bullet.recall();
+      player.reloadForRoom();
+      print('Chamber reloaded.', 'ok');
+    });
+
+    dbg.registerCommand('speed', 'speed <0.1-3.0>', 'Set simulation speed multiplier', (args, { print }) => {
+      const s = parseFloat(args[0]);
+      if (Number.isNaN(s) || s < 0.1 || s > 3.0) return print('Speed must be 0.1..3.0', 'err');
+      debugSpeedMult = s;
+      print(`Speed multiplier: ${s.toFixed(2)}x`, 'ok');
+    });
+
+    dbg.registerCommand('hitboxes', 'hitboxes', 'Toggle PixiJS v8 hitbox overlay', ({}, { print, toggleHitboxes }) => {
+      const on = toggleHitboxes();
+      print(`Hitbox overlay: ${on ? 'ON' : 'OFF'}`, 'ok');
+    });
+
+    dbg.registerCommand('kill', 'kill', 'Kill player immediately', ({}, { print }) => {
+      player.state.godMode = false;
+      player.state.invulnTimer = 0;
+      player.state.hp = 1;
+      applyPlayerDamage();
+      print('Player killed.', 'warn');
+    });
+
+    dbg.registerCommand('reset', 'reset', 'Reset entire run to Room 1', ({}, { print }) => {
+      startNewRun(false);
+      print('Run reset.', 'ok');
+    });
+
+    dbg.registerCommand('draft', 'draft', 'Open live 3-card Mutation Draft', ({}, { print }) => {
+      openMutationDraft(currentRoomIndex + 1, () => {
+        gameState = 'COMBAT';
+      });
+      print('Opened Mutation Draft.', 'ok');
+    });
+
+    dbg.registerCommand('mut', 'mut <id>', 'Grant mutation by ID', (args, { print }) => {
+      const id = (args[0] || '').toLowerCase();
+      if (!MUTATION_BY_ID[id]) return print(`Unknown mutation '${id}'. Try 'listmuts'.`, 'err');
+      if (mutMgr.grantMutation(id)) {
+        syncPlayerParryScale();
+        print(`Granted: ${MUTATION_BY_ID[id].name}`, 'ok');
+      } else {
+        print(`Already owned: ${id}`, 'warn');
+      }
+    });
+
+    dbg.registerCommand('unmut', 'unmut <id>', 'Remove mutation by ID', (args, { print }) => {
+      const id = (args[0] || '').toLowerCase();
+      if (mutMgr.removeMutation(id)) {
+        syncPlayerParryScale();
+        print(`Removed: ${id}`, 'ok');
+      } else {
+        print(`Not owned: ${id}`, 'warn');
+      }
+    });
+
+    dbg.registerCommand('listmuts', 'listmuts', 'List all 12 mutation IDs', ({}, { print }) => {
+      for (const m of MUTATIONS) {
+        const owned = mutMgr.hasMutation(m.id) ? '[OWNED]' : '[     ]';
+        print(`${owned} ${m.id.padEnd(18)} (${m.rarity}) ${m.name}`, owned === '[OWNED]' ? 'ok' : 'info');
+      }
+    });
+
+    dbg.registerCommand('clearmuts', 'clearmuts', 'Strip all active mutations', ({}, { print }) => {
+      mutMgr.clearAll();
+      syncPlayerParryScale();
+      bullet.resetRoomModifiers();
+      print('Cleared all mutations.', 'ok');
+    });
+
+    dbg.registerCommand('boss', 'boss [skip]', 'Jump to Room 10 (The Arbiter)', (args, { print }) => {
+      const skip = (args[0] || '').toLowerCase() === 'skip';
+      player.state.hp = player.state.maxHp;
+      player.state.alive = true;
+      ui.hideTitle(() => startRoom(9, skip));
+      print(`Warped to Room 10 (The Arbiter)${skip ? ' [INTRO SKIPPED]' : ''}`, 'ok');
+    });
+
+    dbg.registerCommand('phase', 'phase <1|2|3>', 'Force Arbiter phase 1-3', (args, { print }) => {
+      const p = parseInt(args[0], 10);
+      if (![1, 2, 3].includes(p)) return print('Phase must be 1, 2, or 3', 'err');
+      if (!boss.state.active) ui.hideTitle(() => startRoom(9, true));
+      boss.enterPhase(p, bossCallbacks);
+      if (p >= 2 && !boss.state.reflectorsDeployed) {
+        boss.state.reflectorWarningTimer = 0;
+        boss.state.reflectorsDeployed = true;
+        handleBossPhase2ReflectorsLock();
+      }
+      print(`Arbiter forced to Phase ${p}`, 'ok');
+    });
+
+    dbg.registerCommand('guardbreak', 'guardbreak', 'Break current Arbiter phase', ({}, { print }) => {
+      if (!boss.state.active || !boss.state.alive) return print('Arbiter not active.', 'err');
+      boss.state.posture = 0;
+      if (boss.state.phase < 3) {
+        bossCallbacks.onGuardBreak(boss.state.x, boss.state.y);
+        boss.enterPhase(boss.state.phase + 1, bossCallbacks);
+        print(`Guard Break! Advanced to Phase ${boss.state.phase}`, 'ok');
+      } else {
+        boss.state.alive = false;
+        boss.state.crownRelicActive = true;
+        triggerBossFinisherFlow(boss.state.x, boss.state.y);
+        print('Phase 3 Guard Break -> Finisher!', 'ok');
+      }
+    });
+
+    dbg.registerCommand('posture', 'posture <0.1-3.0>', 'Set Arbiter posture directly', (args, { print }) => {
+      const val = parseFloat(args[0]);
+      if (Number.isNaN(val) || val < 0.1 || val > 3.0) return print('Posture must be 0.1..3.0', 'err');
+      if (!boss.state.active) return print('Arbiter not active.', 'err');
+      boss.state.posture = val;
+      print(`Arbiter posture set to ${val.toFixed(2)}`, 'ok');
+    });
+
+    dbg.registerCommand('rallyassist', 'rallyassist <on|off>', 'Toggle Rally Lock-On Assist', (args, { print }) => {
+      const arg = (args[0] || '').toLowerCase();
+      if (arg !== 'on' && arg !== 'off') return print('Usage: rallyassist <on|off>', 'err');
+      ui.setRallyAssist(arg === 'on');
+      print(`Rally Lock-On Assist: ${arg.toUpperCase()}`, 'ok');
+    });
+
+    // Milestone 6 Commands (4) -> 26 total
+    dbg.registerCommand('loop', 'loop <n>', 'Jump to Overdrive Loop <n> Room 1', (args, { print }) => {
+      const n = Math.max(1, parseInt(args[0] || '2', 10) || 2);
+      loopCount = n;
+      ui.hideTitle(() => startRoom(0));
+      print(`Warped to Loop ${n} · Room 01`, 'ok');
+    });
+
+    dbg.registerCommand('score', 'score <n>', 'Set current run score', (args, { print }) => {
+      const n = Math.max(0, parseInt(args[0] || '0', 10) || 0);
+      score = n;
+      ui.updateScoreHud(score, getScoreMultiplier(), true);
+      print(`Score set to ${score}`, 'ok');
+    });
+
+    dbg.registerCommand('overdrive', 'overdrive', 'Trigger Victory / Overdrive screen', ({}, { print }) => {
+      ui.hideTitle(() => {
+        triggerBossFinisherFlow(ARENA_WIDTH * 0.5, 215);
+        stateTimer = 0.05;
+      });
+      print('Triggered CROWN CLAIMED / Overdrive overlay.', 'ok');
+    });
+
+    dbg.registerCommand('clearrecords', 'clearrecords', 'Wipe localStorage records', ({}, { print }) => {
+      recordsMgr.clearRecords();
+      ui.syncRecords(recordsMgr.getRecords());
+      print('Cleared all localStorage records.', 'warn');
+    });
+
+    // Boot directly into Live Brutalist Title Screen
+    enterTitleState();
+
+    app.ticker.add((ticker) => {
+      const rawDt = Math.min(ticker.deltaMS / 1000, PHYSICS_CONFIG.maxDt);
+      const allSegments = arena.getActiveSegments();
+      const roomDef = ROOMS[currentRoomIndex];
+
+      // Pause cleanly during Debug Console, Options/Pause, or Draft
+      if (dbg.isOpen() || ui.isPauseOpen() || gameState === 'DRAFT') {
+        dbg.renderHitboxes(player.state, bullet.state, enemies, allSegments, mutationFx, player.state.parryScale, boss.state);
+        syncHud(null, 0);
+        return;
+      }
+
+      // Live Ambient Title Screen Bullet
+      if (gameState === 'TITLE') {
+        elapsed += rawDt;
+        const substeps = stepBulletPhysics(bullet.state, rawDt, allSegments, null, {
+          onWallBounce: (wallX, wallY, seg) => {
+            bullet.state.bounces += 1;
+            arena.triggerWallFlash(wallX, wallY, seg, COLORS.wallEdge);
+            sparks.spawnBurst(wallX, wallY, seg.nx, seg.ny, 8, COLORS.wallEdge);
+          },
+        });
+        bullet.updateVisuals(rawDt, elapsed);
+        arena.updateWallFlashes(rawDt);
+        sparks.update(rawDt);
+        syncHud(null, substeps);
+        return;
+      }
+
+      const input = inputCtrl.update(
+        player.state.x,
+        player.state.y,
+        player.state.isLoaded,
+        bullet.state.x,
+        bullet.state.y,
+        bullet.state.active,
+        rawDt
+      );
+
+      if (gameState === 'GAME_OVER' || gameState === 'VICTORY') {
+        if (stateTimer > 0) {
+          stateTimer = Math.max(0, stateTimer - rawDt);
+          if (stateTimer === 0) {
+            fx.setTargetTimeScale(1.0);
+            if (gameState === 'GAME_OVER') gameoverOverlay?.classList.remove('hidden');
+            else victoryOverlay?.classList.remove('hidden');
+          }
+        } else if (input.retryPressed) {
+          startNewRun(rng.isDaily());
+        }
+        fx.update(rawDt);
+        sparks.update(rawDt);
+        syncHud(null, 0);
+        return;
+      }
+
+      if (gameState === 'BOSS_INTRO') {
+        introElapsed += rawDt;
+        elapsed += rawDt;
+        const pBlend = 1 - Math.exp(-8 * rawDt);
+        player.state.x += (270 - player.state.x) * pBlend;
+        player.state.y += (770 - player.state.y) * pBlend;
+        player.update({ moveX: 0, moveY: 0, aimAngle: -Math.PI * 0.5, yankHeld: false }, bullet.state, allSegments, rawDt, elapsed, false);
+
+        if (introElapsed >= 0.18 && !introSlitPlayed) {
+          introSlitPlayed = true;
+          audio.playBossIntroSlit();
+        }
+        const chevTimes = [0.50, 0.65, 0.80];
+        const chevProg = [0, 0, 0];
+        for (let i = 0; i < 3; i++) {
+          if (introElapsed >= chevTimes[i]) {
+            if (!introChevronsPlayed[i]) {
+              introChevronsPlayed[i] = true;
+              audio.playBossChevronSnap(i);
+              fx.triggerWallBounce(0, 1);
+            }
+            chevProg[i] = Math.min(1, (introElapsed - chevTimes[i]) / 0.16);
+          }
+        }
+        bossRig.renderIntro(introElapsed, boss.state.x, boss.state.y, chevProg);
+        fx.update(rawDt);
+        if (introElapsed >= BOSS_CONFIG.introDuration) {
+          gameState = 'COMBAT';
+          inputCtrl.setDisabled(false);
+        }
+        syncHud(null, 0);
+        return;
+      }
+
+      if (gameState === 'BOSS_DEFEAT') {
+        fx.setTargetTimeScale(0.30);
+        const simDt = fx.update(rawDt);
+        elapsed += simDt;
+        boss.update(simDt, elapsed, player.state, bullet, allSegments, bossCallbacks);
+        sparks.update(simDt);
+        stateTimer -= rawDt;
+        if (stateTimer <= 0) {
+          fx.setTargetTimeScale(1.0);
+          gameState = 'VICTORY';
+          stateTimer = 0.05;
+        }
+        syncHud(null, 0);
+        return;
+      }
+
+      let dangerWarning = false;
+      if (bullet.state.active && (bullet.state.tier === 3 || (boss.state.active && boss.state.phase === 3 && bullet.state.hostileToPlayer)) && bullet.state.parryGraceTimer <= 0) {
+        const dx = player.state.x - bullet.state.x;
+        const dy = player.state.y - bullet.state.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > SLOWMO_CONFIG.resetDistance) {
+          slowmoBudget = SLOWMO_CONFIG.maxBudget;
+        } else if (dist < PARRY_CONFIG.outerDangerRadius && slowmoBudget > 0) {
+          const bSpeed = Math.hypot(bullet.state.vx, bullet.state.vy) || 1;
+          const approachDot = (dx / (dist || 1)) * (bullet.state.vx / bSpeed) +
+            (dy / (dist || 1)) * (bullet.state.vy / bSpeed);
+          if (approachDot > SLOWMO_CONFIG.approachDotMin) {
+            dangerWarning = true;
+            slowmoBudget = Math.max(0, slowmoBudget - rawDt);
+          }
+        }
+      } else {
+        slowmoBudget = SLOWMO_CONFIG.maxBudget;
+      }
+
+      if (gameState === 'ROOM_CLEAR') {
+        fx.setTargetTimeScale(0.55 * debugSpeedMult);
+      } else {
+        fx.setTargetTimeScale((dangerWarning ? SLOWMO_CONFIG.timeScale : 1.0) * debugSpeedMult);
+      }
+
+      const simDt = fx.update(rawDt);
+
+      if (input.fireReleased && player.state.isLoaded && player.state.alive) {
+        const origin = getSafeMuzzleOrigin();
+        bullet.fire(origin.x, origin.y, player.state.aimAngle);
+        player.triggerFireRecoil();
+        audio.playFire();
+        hookBus.emit('onFire', buildHookCtx());
+      }
+
+      if (input.parryPressed && !player.state.isLoaded && player.state.alive) {
+        const slashAngle = bullet.state.active
+          ? Math.atan2(bullet.state.y - player.state.y, bullet.state.x - player.state.x)
+          : player.state.aimAngle;
+        if (player.startParrySlash(slashAngle)) {
+          audio.playSlashWhiff();
+        }
+      }
+
+      audio.setYankActive(input.yankHeld && !player.state.isLoaded && bullet.state.active && !bullet.state.capturedBy);
+
+      if (simDt > 0) {
+        elapsed += simDt;
+        runElapsedSec += simDt;
+
+        if (gameState === 'SPAWNING') {
+          stateTimer -= simDt;
+          if (stateTimer <= 0) {
+            spawnWave(roomDef.waves[currentWaveIndex], roomDef.layout);
+            gameState = 'COMBAT';
+          }
+        } else if (gameState === 'ROOM_CLEAR') {
+          stateTimer -= simDt;
+          if (stateTimer <= 0) {
+            onRoomCleared(currentRoomIndex + 1);
+          }
+        }
+
+        player.update(input, bullet.state, allSegments, simDt, elapsed, dangerWarning, () => {
+          hookBus.emit('onParry', buildHookCtx({ parrySuccess: false }));
+        });
+
+        hookBus.emit('onTick', buildHookCtx({ dt: simDt }));
+
+        if (boss.state.active && boss.state.alive && mutMgr.hasMutation('static_arc') && bullet.state.active && bullet.state.tier >= 2) {
+          if (Math.hypot(boss.state.x - bullet.state.x, boss.state.y - bullet.state.y) <= 72 + boss.state.radius) {
+            if (boss.applyPassiveChip('static_arc', bossCallbacks)) {
+              mutationFx.spawnStaticBolt(bullet.state.x, bullet.state.y, boss.state.x, boss.state.y);
+              audio.playTetherZap();
+            }
+          }
+        }
+
+        if (input.yankHeld && !player.state.isLoaded && bullet.state.active && !bullet.state.capturedBy) {
+          applyMagneticYank(bullet.state, player.state.x, player.state.y, simDt);
+          hookBus.emit('onYank', buildHookCtx({ dt: simDt }));
+        }
+
+        if (checkParryCatch(bullet.state, player.state, player.state.parryScale)) {
+          const newTier = Math.min(3, bullet.state.tier + 1);
+          const redirectAngle = computeParryRedirectAngle(
+            input,
+            player.state,
+            bullet.state,
+            boss.state,
+            ui.settings.rallyAssist
+          );
+          const overrideSpeed = boss.state.active && boss.state.alive
+            ? Math.max(TIER_CONFIG[newTier].speed, BOSS_CONFIG.rallySpeeds[Math.min(3, boss.state.rallyCount)])
+            : null;
+
+          player.onParrySuccess(redirectAngle);
+          bullet.redirectOnParry(redirectAngle, newTier, overrideSpeed);
+          slowmoBudget = SLOWMO_CONFIG.maxBudget;
+          addScore(50 * newTier, false);
+
+          const dirX = Math.cos(redirectAngle);
+          const dirY = Math.sin(redirectAngle);
+          const tierCfg = TIER_CONFIG[newTier];
+
+          sparks.spawnBurst(bullet.state.x, bullet.state.y, dirX, dirY, 20, tierCfg.color, 1.8);
+          fx.triggerParryImpact(bullet.state.x, bullet.state.y, newTier, dirX, dirY);
+          audio.playParry(newTier, player.state.parryChain);
+          hookBus.emit('onParry', buildHookCtx({ parrySuccess: true, newTier }));
+        }
+
+        const substeps = stepBulletPhysics(
+          bullet.state,
+          simDt,
+          allSegments,
+          enemies,
+          {
+            onWallBounce: (wallX, wallY, seg) => {
+              bullet.state.bounces += 1;
+              bullet.triggerBounceSquash();
+              if (bullet.state.hostileToPlayer) {
+                bullet.state.hostileBounces += 1;
+                if (bullet.state.hostileBounces >= 2) {
+                  if (boss.state.active) boss.state.rallyCount = 0;
+                  if (boss.state.active && boss.state.phase === 3) {
+                    bullet.state.hostileToPlayer = false;
+                    bullet.upgradeTier(2);
+                  } else {
+                    bullet.coolHostileToSafe();
+                  }
+                }
+              }
+              const col = bullet.state.hostileToPlayer
+                ? COLORS.hostileOrange
+                : TIER_CONFIG[bullet.state.tier].color;
+              arena.triggerWallFlash(wallX, wallY, seg, col);
+              sparks.spawnBurst(wallX, wallY, seg.nx, seg.ny, bullet.state.tier === 3 ? 12 : 9, col);
+              fx.triggerWallBounce(seg.nx, seg.ny);
+              audio.playBounce(bullet.state.tier);
+              hookBus.emit('onBounce', buildHookCtx({
+                bouncePoint: { x: wallX, y: wallY },
+                bounceNormal: { x: seg.nx, y: seg.ny },
+              }));
+            },
+            onVexCapture: (vex) => {
+              vex.capturedBullet = true;
+              vex.holdTimer = ENEMY_TYPES.VEX.holdDuration;
+              bullet.captureByVex(vex);
+              sparks.spawnBurst(vex.x, vex.y, 0, 1, 10, COLORS.hostileOrange, Math.PI * 2);
+              audio.playVexCatch();
+            },
+            onShieldDeflect: (_aegis, hitX, hitY, nx, ny) => {
+              sparks.spawnBurst(hitX, hitY, nx, ny, 14, COLORS.bronzeBevel, 1.6);
+              fx.triggerWallBounce(-nx, -ny);
+              audio.playShieldClang();
+            },
+            onEnemyKill: (enemy, isShieldShatter) => killEnemy(enemy, isShieldShatter),
+            onBossHit: () => boss.handleBulletHit(bullet, player.state, allSegments, bossCallbacks),
+          },
+          boss.state
+        );
+        lastSubsteps = bullet.state.active ? substeps : 0;
+
+        stepSecondaryProjectiles(
+          mutationFx,
+          simDt,
+          allSegments,
+          enemies,
+          {
+            onSecondaryKill: (enemy, isShieldShatter) => killEnemy(enemy, isShieldShatter),
+            onBossPassiveChip: (sourceKey) => boss.applyPassiveChip(sourceKey, bossCallbacks),
+            onMineDetonate: (m) => {
+              mutationFx.spawnShockRing(m.x, m.y, m.blastRadius, 0xFB7185);
+              sparks.spawnBurst(m.x, m.y, 0, -1, 12, 0xFB7185, Math.PI * 2);
+              audio.playMineDetonate();
+            },
+          },
+          boss.state
+        );
+
+        if (boss.state.active) {
+          boss.update(simDt, elapsed, player.state, bullet, allSegments, bossCallbacks);
+          if (checkBossCleaveHit(boss.state, player.state)) {
+            applyPlayerDamage();
+          }
+        }
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          if (!e.alive) {
+            enemies.splice(i, 1);
+            continue;
+          }
+          updateEnemyAI(e, enemies, player.state, bullet.state, allSegments, simDt, elapsed, {
+            onLanceCharge: () => audio.playLanceCharge(),
+            onLanceFire: () => audio.playLanceFire(),
+            onVexRelease: (_vex, angle) => {
+              bullet.releaseFromVex(angle);
+              audio.playFire();
+            },
+          });
+        }
+
+        separateEnemies(enemies, allSegments);
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          if (!e.alive) {
+            enemies.splice(i, 1);
+            continue;
+          }
+          e.rig.updateVisuals(e, 0, elapsed);
+
+          if (checkLanceBeamHit(e, player.state)) applyPlayerDamage();
+
+          if (checkPlayerEnemyContact(player.state, e)) {
+            const pdx = e.x - player.state.x;
+            const pdy = e.y - player.state.y;
+            const pDist = Math.hypot(pdx, pdy) || 1;
+            e.x += (pdx / pDist) * 18;
+            e.y += (pdy / pDist) * 18;
+            applyPlayerDamage();
+          }
+        }
+
+        if (checkHostileBulletHit(bullet.state, player.state)) {
+          if (boss.state.active) boss.state.rallyCount = 0;
+          const bounceAway = Math.atan2(bullet.state.y - player.state.y, bullet.state.x - player.state.x);
+          bullet.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
+          applyPlayerDamage();
+        } else if (checkTier3SelfHit(bullet.state, player.state)) {
+          player.state.parryChain = 0;
+          const bounceAway = Math.atan2(bullet.state.y - player.state.y, bullet.state.x - player.state.x);
+          bullet.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
+          applyPlayerDamage();
+        }
+
+        if (gameState === 'COMBAT' && !roomDef.isBoss) {
+          const hasNextWave = currentWaveIndex + 1 < roomDef.waves.length;
+          if (hasNextWave && enemies.length <= 1) {
+            currentWaveIndex += 1;
+            spawnWave(roomDef.waves[currentWaveIndex], roomDef.layout);
+          } else if (!hasNextWave && enemies.length === 0) {
+            gameState = 'ROOM_CLEAR';
+            stateTimer = 0.75;
+            audio.playWaveClear();
+          }
+        }
+
+        bullet.updateVisuals(simDt, elapsed);
+        mutationFx.render(simDt, elapsed);
+        arena.updateWallFlashes(simDt);
+        sparks.update(simDt);
+        dustPool.update(simDt);
+      }
+
+      dbg.renderHitboxes(player.state, bullet.state, enemies, allSegments, mutationFx, player.state.parryScale, boss.state);
+
+      const showLaser = player.state.alive && player.state.isLoaded && input.isAiming;
+      if (showLaser) {
+        const origin = getSafeMuzzleOrigin();
+        const rayResult = castAimRay(origin.x, origin.y, player.state.aimAngle, BULLET_CONFIG.radius, allSegments);
+        aimLaser.update(true, rayResult, elapsed);
+      } else {
+        aimLaser.update(false, null, elapsed);
+      }
+
+      joystickVisual.update(
+        inputCtrl.joystick.active,
+        inputCtrl.joystick.originX,
+        inputCtrl.joystick.originY,
+        inputCtrl.joystick.dx,
+        inputCtrl.joystick.dy,
+        rawDt
+      );
+
+      frameCounter += 1;
+      fpsTimer += rawDt;
+      let fpsOut = null;
+      if (fpsTimer >= 0.25) {
+        fpsOut = Math.round(frameCounter / fpsTimer);
+        frameCounter = 0;
+        fpsTimer = 0;
+      }
+      syncHud(fpsOut, lastSubsteps);
+    });
+  } catch (err) {
+    showBootError(canvasFrame, err);
+  }
+}
+
+bootstrap().catch((err) => {
+  showBootError(document.getElementById('canvas-frame'), err);
+});

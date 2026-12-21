@@ -1,0 +1,682 @@
+import {
+  ARENA_WIDTH,
+  ARENA_HEIGHT,
+  WALL_SEGMENTS,
+  ARENA_BOUNDS,
+  PHYSICS_CONFIG,
+  BULLET_CONFIG,
+  TIER_CONFIG,
+  PARRY_CONFIG,
+  YANK_CONFIG,
+  ENEMY_CONFIG,
+} from './config.js';
+
+function closestPointOnSegment(px, py, seg) {
+  const vx = px - seg.ax;
+  const vy = py - seg.ay;
+  const proj = vx * seg.tx + vy * seg.ty;
+  const clamped = Math.max(0, Math.min(seg.len, proj));
+  const cx = seg.ax + seg.tx * clamped;
+  const cy = seg.ay + seg.ty * clamped;
+  const dx = px - cx;
+  const dy = py - cy;
+  return {
+    cx,
+    cy,
+    distSq: dx * dx + dy * dy,
+  };
+}
+
+export function pointToSegmentDistSq(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) {
+    const ox = px - x1;
+    const oy = py - y1;
+    return ox * ox + oy * oy;
+  }
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  const cx = x1 + t * dx;
+  const cy = y1 + t * dy;
+  const ox = px - cx;
+  const oy = py - cy;
+  return ox * ox + oy * oy;
+}
+
+export function resolveCircleArenaSegments(entity, segments = WALL_SEGMENTS) {
+  const r = entity.radius;
+  const rSq = r * r;
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      const hit = closestPointOnSegment(entity.x, entity.y, seg);
+      if (hit.distSq < rSq) {
+        const dist = Math.sqrt(hit.distSq);
+        const pen = r - dist;
+        entity.x += seg.nx * pen;
+        entity.y += seg.ny * pen;
+
+        const vn = entity.vx * seg.nx + entity.vy * seg.ny;
+        if (vn < 0) {
+          entity.vx -= vn * seg.nx;
+          entity.vy -= vn * seg.ny;
+        }
+      }
+    }
+  }
+
+  entity.x = Math.max(ARENA_BOUNDS.minX + r, Math.min(ARENA_BOUNDS.maxX - r, entity.x));
+  entity.y = Math.max(ARENA_BOUNDS.minY + r, Math.min(ARENA_BOUNDS.maxY - r, entity.y));
+}
+
+/**
+ * 2-Pass Mass-Weighted Hard Pairwise Separation + Post-Separation Wall/Obstacle Re-Clamp
+ */
+export function separateEnemies(enemies, allSegments) {
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < enemies.length; i++) {
+      const a = enemies[i];
+      if (!a.alive || a.spawningTimer > 0) continue;
+
+      for (let j = i + 1; j < enemies.length; j++) {
+        const b = enemies[j];
+        if (!b.alive || b.spawningTimer > 0) continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minDist = a.radius + b.radius + 3;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < minDist) {
+          let nx = 0;
+          let ny = 0;
+          if (dist < 0.001) {
+            const angle = ((a.uid * 1.618 + b.uid) % 6.283);
+            nx = Math.cos(angle);
+            ny = Math.sin(angle);
+          } else {
+            nx = dx / dist;
+            ny = dy / dist;
+          }
+
+          const overlap = minDist - dist;
+          const mA = a.mass || 1.0;
+          const mB = b.mass || 1.0;
+          const totalM = mA + mB;
+          const wA = mB / totalM;
+          const wB = mA / totalM;
+
+          a.x -= nx * overlap * wA;
+          a.y -= ny * overlap * wA;
+          b.x += nx * overlap * wB;
+          b.y += ny * overlap * wB;
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e.alive || e.spawningTimer > 0) continue;
+    resolveCircleArenaSegments(e, allSegments);
+  }
+}
+
+export function applyMagneticYank(bullet, playerX, playerY, dt) {
+  if (!bullet.active || bullet.capturedBy || dt <= 0) return;
+
+  const tx = playerX - bullet.x;
+  const ty = playerY - bullet.y;
+  const dist = Math.hypot(tx, ty);
+  if (dist < 1) return;
+
+  const toPlayerX = tx / dist;
+  const toPlayerY = ty / dist;
+
+  const curAngle = Math.atan2(bullet.vy, bullet.vx);
+  const velDirX = Math.cos(curAngle);
+  const velDirY = Math.sin(curAngle);
+  const targetAngle = Math.atan2(toPlayerY, toPlayerX);
+
+  const diff = Math.atan2(
+    Math.sin(targetAngle - curAngle),
+    Math.cos(targetAngle - curAngle)
+  );
+
+  const tierCfg = TIER_CONFIG[bullet.tier] || TIER_CONFIG[1];
+  let turnRate = tierCfg.yankTurnRate;
+
+  const alignment = Math.abs(toPlayerX * velDirX + toPlayerY * velDirY);
+  if (dist < YANK_CONFIG.antiOrbitDistance && alignment < YANK_CONFIG.tangentDotThreshold) {
+    turnRate *= YANK_CONFIG.antiOrbitBoost;
+  }
+
+  const maxStep = turnRate * dt;
+  const nextAngle = curAngle + Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
+
+  bullet.vx = Math.cos(nextAngle) * bullet.speed;
+  bullet.vy = Math.sin(nextAngle) * bullet.speed;
+}
+
+export function checkParryCatch(bullet, player, parryScale = 1) {
+  if (!bullet.active || bullet.capturedBy || player.parryActiveTimer <= 0 || player.parryAlreadyHit) {
+    return false;
+  }
+  const dist = Math.hypot(bullet.x - player.x, bullet.y - player.y);
+  return dist <= PARRY_CONFIG.catchRadius * parryScale;
+}
+
+export function computeParryRedirectAngle(input, player, bullet, bossState = null, rallyAssist = false) {
+  let hasDir = false;
+  let manualAngle = 0;
+
+  if (input.mode === 'pc') {
+    if (Math.hypot(input.rawMoveX, input.rawMoveY) > 0.2) {
+      hasDir = true;
+      manualAngle = Math.atan2(input.rawMoveY, input.rawMoveX);
+    }
+  } else if (Math.hypot(input.moveX, input.moveY) > 0.25) {
+    hasDir = true;
+    manualAngle = Math.atan2(input.moveY, input.moveX);
+  }
+
+  if (!hasDir) {
+    const dx = bullet.x - player.x;
+    const dy = bullet.y - player.y;
+    manualAngle = Math.hypot(dx, dy) >= 2 ? Math.atan2(dy, dx) : player.aimAngle;
+  }
+
+  // Optional Room 10 Rally Lock-On Assist
+  if (rallyAssist && bossState?.active && bossState.alive) {
+    const leadX = bossState.x + bossState.vx * 0.14;
+    const bossAngle = Math.atan2(bossState.y - bullet.y, leadX - bullet.x);
+    if (!hasDir) {
+      return bossAngle + (Math.random() * 2 - 1) * 0.022;
+    }
+    const diff = Math.abs(Math.atan2(Math.sin(bossAngle - manualAngle), Math.cos(bossAngle - manualAngle)));
+    if (diff <= (42 * Math.PI) / 180) {
+      return bossAngle + (Math.random() * 2 - 1) * 0.022;
+    }
+  }
+
+  return manualAngle + (Math.random() * 2 - 1) * 0.06;
+}
+
+export function checkTier3SelfHit(bullet, player) {
+  if (
+    !bullet.active ||
+    bullet.capturedBy ||
+    bullet.hostileToPlayer ||
+    bullet.tier !== 3 ||
+    bullet.parryGraceTimer > 0 ||
+    player.parryActiveTimer > 0
+  ) {
+    return false;
+  }
+  const dist = Math.hypot(bullet.x - player.x, bullet.y - player.y);
+  return dist < player.radius + bullet.radius - 2;
+}
+
+export function checkHostileBulletHit(bullet, player) {
+  if (!bullet.active || bullet.capturedBy || !bullet.hostileToPlayer || player.parryActiveTimer > 0) {
+    return false;
+  }
+  const dist = Math.hypot(bullet.x - player.x, bullet.y - player.y);
+  return dist < player.radius + bullet.radius;
+}
+
+export function checkPlayerEnemyContact(player, enemy) {
+  if (!enemy.alive || enemy.spawningTimer > 0) return false;
+  const dist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+  return dist < player.radius + enemy.radius - 2;
+}
+
+export function checkLanceBeamHit(enemy, player) {
+  if (!enemy.alive || enemy.type !== 'LANCE' || !enemy.beamActive) return false;
+  const hitR = player.radius + 5;
+  const distSq = pointToSegmentDistSq(player.x, player.y, enemy.x, enemy.y, enemy.beamEndX, enemy.beamEndY);
+  return distSq <= hitR * hitR;
+}
+
+export function checkBossCleaveHit(boss, player) {
+  if (!boss?.active || !boss.alive || boss.cleaveState !== 'fire') return false;
+  return Math.abs(player.y - boss.cleaveY) <= player.radius + 9;
+}
+
+export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, boss = null) {
+  if (!bullet.active || bullet.capturedBy || dt <= 0) return 0;
+
+  const speed = bullet.speed;
+  const r = bullet.radius;
+  const rSq = r * r;
+  const steps = Math.max(
+    1,
+    Math.ceil((speed * dt) / (r * PHYSICS_CONFIG.subStepFactor))
+  );
+  const subDt = dt / steps;
+
+  for (let s = 0; s < steps; s++) {
+    bullet.x += bullet.vx * subDt;
+    bullet.y += bullet.vy * subDt;
+
+    for (let i = 0; i < allSegments.length; i++) {
+      const seg = allSegments[i];
+      const hit = closestPointOnSegment(bullet.x, bullet.y, seg);
+
+      if (hit.distSq < rSq) {
+        const dist = Math.sqrt(hit.distSq);
+        const pushOut = r - dist + PHYSICS_CONFIG.wallPushBias;
+        bullet.x += seg.nx * pushOut;
+        bullet.y += seg.ny * pushOut;
+
+        const vn = bullet.vx * seg.nx + bullet.vy * seg.ny;
+        if (vn < 0) {
+          bullet.vx -= 2 * vn * seg.nx;
+          bullet.vy -= 2 * vn * seg.ny;
+
+          let outAngle = Math.atan2(bullet.vy, bullet.vx);
+          // Bounce #1 stays 100% pure specular for 1-bounce Aim Laser accuracy;
+          // Bounce #2+ applies subtle natural surface drift +/- 0.015 rad
+          if (bullet.bounces >= 1) {
+            outAngle += (Math.random() * 2 - 1) * 0.015;
+          }
+
+          let vxTest = Math.cos(outAngle) * speed;
+          let vyTest = Math.sin(outAngle) * speed;
+
+          // Axis-Trap Rescue: break pure horizontal/vertical infinite loops
+          if (Math.abs(vxTest) < speed * 0.085 || Math.abs(vyTest) < speed * 0.085) {
+            const toCenterAngle = Math.atan2(480 - bullet.y, 270 - bullet.x);
+            const cross = Math.cos(outAngle) * Math.sin(toCenterAngle) - Math.sin(outAngle) * Math.cos(toCenterAngle);
+            const sign = cross >= 0 ? 1 : -1;
+            outAngle += sign * (0.07 + Math.random() * 0.04);
+            vxTest = Math.cos(outAngle) * speed;
+            vyTest = Math.sin(outAngle) * speed;
+          }
+
+          bullet.vx = vxTest;
+          bullet.vy = vyTest;
+
+          callbacks?.onWallBounce?.(hit.cx, hit.cy, seg);
+        }
+      }
+    }
+
+    if (enemies) {
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (!e.alive || e.spawningTimer > 0 || e.hitCooldown > 0) continue;
+
+        const dx = bullet.x - e.x;
+        const dy = bullet.y - e.y;
+        const distSq = dx * dx + dy * dy;
+
+        if (
+          e.type === 'VEX' &&
+          bullet.tier === 1 &&
+          !bullet.hostileToPlayer &&
+          !e.capturedBullet &&
+          e.postReleaseGrace <= 0
+        ) {
+          const capR = 48 + r;
+          if (distSq <= capR * capR) {
+            callbacks?.onVexCapture?.(e);
+            return steps;
+          }
+        }
+
+        const hitR = e.radius + r;
+        if (distSq <= hitR * hitR) {
+          const dist = Math.sqrt(distSq) || 1;
+          const nx = dx / dist;
+          const ny = dy / dist;
+
+          if (e.type === 'AEGIS') {
+            const impactAngle = Math.atan2(ny, nx);
+            const diff = Math.abs(
+              Math.atan2(Math.sin(impactAngle - e.facing), Math.cos(impactAngle - e.facing))
+            );
+            const frontArc = (70 * Math.PI) / 180;
+
+            if (diff <= frontArc && bullet.tier === 1) {
+              bullet.x = e.x + nx * (hitR + 2);
+              bullet.y = e.y + ny * (hitR + 2);
+              const vn = bullet.vx * nx + bullet.vy * ny;
+              if (vn < 0) {
+                bullet.vx -= 2 * vn * nx;
+                bullet.vy -= 2 * vn * ny;
+                const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
+                bullet.vx = (bullet.vx / vLen) * bullet.speed;
+                bullet.vy = (bullet.vy / vLen) * bullet.speed;
+              }
+              e.hitCooldown = ENEMY_CONFIG.pierceHitCooldown;
+              e.shieldRecoil = 4;
+              callbacks?.onShieldDeflect?.(e, bullet.x, bullet.y, nx, ny);
+              continue;
+            }
+
+            e.hitCooldown = ENEMY_CONFIG.pierceHitCooldown;
+            callbacks?.onEnemyKill?.(e, diff <= frontArc);
+            if (bullet.tier === 1) {
+              bullet.x = e.x + nx * (hitR + 1);
+              bullet.y = e.y + ny * (hitR + 1);
+              const vn = bullet.vx * nx + bullet.vy * ny;
+              if (vn < 0) {
+                bullet.vx -= 2 * vn * nx;
+                bullet.vy -= 2 * vn * ny;
+              }
+            }
+            continue;
+          }
+
+          e.hitCooldown = ENEMY_CONFIG.pierceHitCooldown;
+          callbacks?.onEnemyKill?.(e, false);
+          if (bullet.tier === 1 && !bullet.hostileToPlayer) {
+            bullet.x = e.x + nx * (hitR + 1);
+            bullet.y = e.y + ny * (hitR + 1);
+            const vn = bullet.vx * nx + bullet.vy * ny;
+            if (vn < 0) {
+              bullet.vx -= 2 * vn * nx;
+              bullet.vy -= 2 * vn * ny;
+              const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
+              bullet.vx = (bullet.vx / vLen) * bullet.speed;
+              bullet.vy = (bullet.vy / vLen) * bullet.speed;
+            }
+          }
+        }
+      }
+    }
+
+    if (boss?.active && boss.alive && !bullet.hostileToPlayer && boss.hitCooldown <= 0 && boss.feintTimer <= 0) {
+      const bdx = bullet.x - boss.x;
+      const bdy = bullet.y - boss.y;
+      const hitR = boss.radius + r;
+      if (bdx * bdx + bdy * bdy <= hitR * hitR) {
+        callbacks?.onBossHit?.();
+        if (bullet.capturedBy || bullet.hostileToPlayer) {
+          return steps;
+        }
+      }
+    }
+
+    bullet.x = Math.max(ARENA_BOUNDS.minX + r, Math.min(ARENA_BOUNDS.maxX - r, bullet.x));
+    bullet.y = Math.max(ARENA_BOUNDS.minY + r, Math.min(ARENA_BOUNDS.maxY - r, bullet.y));
+
+    bullet.sampleTrailPoint();
+  }
+
+  return steps;
+}
+
+/**
+ * Secondary Projectiles & Hazard Collisions (Phantoms, Shards, Tether Wires, Mines)
+ */
+export function stepSecondaryProjectiles(mutationFx, dt, allSegments, enemies, callbacks, boss = null) {
+  // 1. Prism Split Phantoms (never trigger onBounce / onParry)
+  for (let i = mutationFx.phantoms.length - 1; i >= 0; i--) {
+    const p = mutationFx.phantoms[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      mutationFx.phantoms.splice(i, 1);
+      continue;
+    }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    let destroyed = false;
+    for (let s = 0; s < allSegments.length; s++) {
+      const seg = allSegments[s];
+      const hit = closestPointOnSegment(p.x, p.y, seg);
+      if (hit.distSq < p.radius * p.radius) {
+        if (p.bouncesLeft > 0) {
+          p.bouncesLeft--;
+          const dist = Math.sqrt(hit.distSq);
+          p.x += seg.nx * (p.radius - dist + 0.5);
+          p.y += seg.ny * (p.radius - dist + 0.5);
+          const vn = p.vx * seg.nx + p.vy * seg.ny;
+          if (vn < 0) {
+            p.vx -= 2 * vn * seg.nx;
+            p.vy -= 2 * vn * seg.ny;
+          }
+        } else {
+          destroyed = true;
+          break;
+        }
+      }
+    }
+    if (destroyed) {
+      mutationFx.phantoms.splice(i, 1);
+      continue;
+    }
+
+    if (boss?.active && boss.alive) {
+      const bHitR = boss.radius + p.radius;
+      const bdx = p.x - boss.x;
+      const bdy = p.y - boss.y;
+      if (bdx * bdx + bdy * bdy <= bHitR * bHitR) {
+        callbacks?.onBossPassiveChip?.('prism_split');
+        mutationFx.phantoms.splice(i, 1);
+        continue;
+      }
+    }
+
+    for (let j = 0; j < enemies.length; j++) {
+      const e = enemies[j];
+      if (!e.alive || e.spawningTimer > 0) continue;
+      const dx = p.x - e.x;
+      const dy = p.y - e.y;
+      const hitR = e.radius + p.radius;
+      if (dx * dx + dy * dy <= hitR * hitR) {
+        if (e.type === 'AEGIS' && !p.canShatter) {
+          const impAng = Math.atan2(dy, dx);
+          const diff = Math.abs(Math.atan2(Math.sin(impAng - e.facing), Math.cos(impAng - e.facing)));
+          if (diff <= (70 * Math.PI) / 180) {
+            const nx = dx / (Math.hypot(dx, dy) || 1);
+            const ny = dy / (Math.hypot(dx, dy) || 1);
+            const vn = p.vx * nx + p.vy * ny;
+            if (vn < 0) {
+              p.vx -= 2 * vn * nx;
+              p.vy -= 2 * vn * ny;
+            }
+            continue;
+          }
+        }
+        callbacks?.onSecondaryKill?.(e, false);
+        mutationFx.phantoms.splice(i, 1);
+        break;
+      }
+    }
+  }
+
+  // 2. Glass Shards
+  for (let i = mutationFx.shards.length - 1; i >= 0; i--) {
+    const s = mutationFx.shards[i];
+    s.life -= dt;
+    if (s.life <= 0) {
+      mutationFx.shards.splice(i, 1);
+      continue;
+    }
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    if (boss?.active && boss.alive) {
+      const bHitR = boss.radius + s.radius;
+      const bdx = s.x - boss.x;
+      const bdy = s.y - boss.y;
+      if (bdx * bdx + bdy * bdy <= bHitR * bHitR) {
+        callbacks?.onBossPassiveChip?.('glass_shard');
+        mutationFx.shards.splice(i, 1);
+        continue;
+      }
+    }
+    for (let j = 0; j < enemies.length; j++) {
+      const e = enemies[j];
+      if (!e.alive || e.spawningTimer > 0) continue;
+      const hitR = e.radius + s.radius;
+      const dx = s.x - e.x;
+      const dy = s.y - e.y;
+      if (dx * dx + dy * dy <= hitR * hitR) {
+        callbacks?.onSecondaryKill?.(e, false);
+        mutationFx.shards.splice(i, 1);
+        break;
+      }
+    }
+  }
+
+  // 3. Tether Wire laser segments
+  for (let w = 0; w < mutationFx.wires.length; w++) {
+    const wire = mutationFx.wires[w];
+    if (boss?.active && boss.alive) {
+      const bHitR = boss.radius + 3;
+      if (pointToSegmentDistSq(boss.x, boss.y, wire.x1, wire.y1, wire.x2, wire.y2) <= bHitR * bHitR) {
+        callbacks?.onBossPassiveChip?.('tether_wire');
+      }
+    }
+    for (let j = 0; j < enemies.length; j++) {
+      const e = enemies[j];
+      if (!e.alive || e.spawningTimer > 0) continue;
+      const hitR = e.radius + 3;
+      if (pointToSegmentDistSq(e.x, e.y, wire.x1, wire.y1, wire.x2, wire.y2) <= hitR * hitR) {
+        callbacks?.onSecondaryKill?.(e, false);
+      }
+    }
+  }
+
+  // 4. Phantom Trail Mines
+  for (let i = mutationFx.mines.length - 1; i >= 0; i--) {
+    const m = mutationFx.mines[i];
+    m.life -= dt;
+    let detonate = m.life <= 0;
+    if (!detonate && boss?.active && boss.alive) {
+      if (Math.hypot(boss.x - m.x, boss.y - m.y) <= m.radius + boss.radius) {
+        detonate = true;
+      }
+    }
+    if (!detonate) {
+      for (let j = 0; j < enemies.length; j++) {
+        const e = enemies[j];
+        if (!e.alive || e.spawningTimer > 0) continue;
+        if (Math.hypot(e.x - m.x, e.y - m.y) <= m.radius + e.radius) {
+          detonate = true;
+          break;
+        }
+      }
+    }
+    if (detonate) {
+      callbacks?.onMineDetonate?.(m);
+      if (boss?.active && boss.alive && Math.hypot(boss.x - m.x, boss.y - m.y) <= m.blastRadius + boss.radius) {
+        callbacks?.onBossPassiveChip?.('phantom_trail');
+      }
+      for (let j = 0; j < enemies.length; j++) {
+        const e = enemies[j];
+        if (!e.alive || e.spawningTimer > 0) continue;
+        if (Math.hypot(e.x - m.x, e.y - m.y) <= m.blastRadius + e.radius) {
+          callbacks?.onSecondaryKill?.(e, false);
+        }
+      }
+      mutationFx.mines.splice(i, 1);
+    }
+  }
+}
+
+export function castSegmentRay(startX, startY, angle, segments = WALL_SEGMENTS) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  let bestT = Infinity;
+  let bestSeg = null;
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const ndot = dx * seg.nx + dy * seg.ny;
+    if (ndot >= -PHYSICS_CONFIG.epsilon) continue;
+
+    const denom = dx * seg.ty - dy * seg.tx;
+    if (Math.abs(denom) < PHYSICS_CONFIG.epsilon) continue;
+
+    const qx = seg.ax - startX;
+    const qy = seg.ay - startY;
+    const t = (qx * seg.ty - qy * seg.tx) / denom;
+    const u = (qx * dy - qy * dx) / denom;
+
+    if (t >= 0 && u >= 0 && u <= seg.len && t < bestT) {
+      bestT = t;
+      bestSeg = seg;
+    }
+  }
+
+  if (!bestSeg || !Number.isFinite(bestT)) {
+    return { x: startX + dx * 1000, y: startY + dy * 1000, dist: 1000, seg: null };
+  }
+
+  return {
+    x: startX + dx * bestT,
+    y: startY + dy * bestT,
+    dist: bestT,
+    seg: bestSeg,
+  };
+}
+
+export function castAimRay(
+  startX,
+  startY,
+  angle,
+  bulletRadius = BULLET_CONFIG.radius,
+  segments = WALL_SEGMENTS
+) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+
+  let bestT = Infinity;
+  let bestSeg = null;
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const ndot = dx * seg.nx + dy * seg.ny;
+    if (ndot >= -PHYSICS_CONFIG.epsilon) continue;
+
+    const ax = seg.ax + seg.nx * bulletRadius;
+    const ay = seg.ay + seg.ny * bulletRadius;
+
+    const denom = dx * seg.ty - dy * seg.tx;
+    if (Math.abs(denom) < PHYSICS_CONFIG.epsilon) continue;
+
+    const qx = ax - startX;
+    const qy = ay - startY;
+    const t = (qx * seg.ty - qy * seg.tx) / denom;
+    const u = (qx * dy - qy * dx) / denom;
+
+    if (t >= 0 && u >= -bulletRadius && u <= seg.len + bulletRadius && t < bestT) {
+      bestT = t;
+      bestSeg = seg;
+    }
+  }
+
+  if (!bestSeg || !Number.isFinite(bestT)) {
+    return null;
+  }
+
+  const hitX = startX + dx * bestT;
+  const hitY = startY + dy * bestT;
+  const wallX = hitX - bestSeg.nx * bulletRadius;
+  const wallY = hitY - bestSeg.ny * bulletRadius;
+
+  const vn = dx * bestSeg.nx + dy * bestSeg.ny;
+  let rx = dx - 2 * vn * bestSeg.nx;
+  let ry = dy - 2 * vn * bestSeg.ny;
+  const rLen = Math.hypot(rx, ry) || 1;
+  rx /= rLen;
+  ry /= rLen;
+
+  return {
+    startX,
+    startY,
+    hitX,
+    hitY,
+    wallX,
+    wallY,
+    reflectX: rx,
+    reflectY: ry,
+    seg: bestSeg,
+  };
+}

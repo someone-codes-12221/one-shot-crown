@@ -1,0 +1,19 @@
+{
+  "name": "ONE-SHOT CROWN",
+  "short_name": "CROWN",
+  "description": "High-craft matte tactical top-down ricochet roguelite.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#08090C",
+  "theme_color": "#08090C",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' fill='%230E1015'/%3E%3Cpolygon points='28,140 40,60 76,96 96,36 116,96 152,60 164,140' fill='%23F5B841' stroke='%23F4F4F0' stroke-width='6'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

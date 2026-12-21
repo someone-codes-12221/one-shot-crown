@@ -1,0 +1,208 @@
+================================================================================
+ONE-SHOT CROWN — v1.0 GAME DESIGN & ARCHITECTURE DOCUMENT
+================================================================================
+Genre:      Top-Down Action Roguelite / High-Speed Lethal Pinball
+Platforms:  Cross-Platform Web (Mobile Touch + PC Keyboard/Mouse)
+            Packaged for Android via Capacitor
+Core Hook:  One indestructible, infinitely bouncing bullet. Slash-parry it
+            mid-flight to escalate its speed and lethality; yank it back
+            magnetically; survive Boss Dead-Man's Volley rallies.
+
+================================================================================
+1. CROSS-PLATFORM DESIGN (MOBILE + PC PARITY)
+================================================================================
+To guarantee identical ricochet angles, enemy timings, and fair runs across
+phones and desktops, both platforms run inside the exact same Logical World Space.
+
+VIEWPORT & ASPECT RATIO
+- Fixed Logical Arena: 540 x 960 logical units (exact 9:16 vertical ratio).
+  All physics, speeds, hitboxes, and spawn coordinates run in this space.
+- Mobile Layout: Scales proportionally to fill 100% of the screen
+  (touch-action: none, safe-area inset aware). Minimalist floating top HUD.
+- PC Layout (Arcade Frame): The 540 x 960 arena centers vertically at crisp
+  devicePixelRatio resolution. The empty left and right flanks act as live
+  matte tactical sidebars displaying active Mutation stacks, Tier/Combo
+  multipliers, and subtle keybind glyphs.
+
+UNIFIED INPUT ABSTRACTION (src/input.js)
+The engine never checks "is mobile?" inside combat logic. input.js auto-switches
+between Touch and Mouse/Keyboard on the first input event and outputs one
+normalized InputState every frame:
+  { moveX, moveY, aimAngle, isAiming, fireReleased, parryTriggered, yankHeld }
+
+Controls Mapping:
+- Move:
+    Mobile -> Left half floating virtual joystick
+    PC     -> WASD or Arrow Keys
+- Aim & Fire (Gun Loaded):
+    Mobile -> Right half drag to project laser line, release to fire
+    PC     -> Mouse cursor aims live; Left Click fires immediately
+- Parry Slash (Bullet Flying):
+    Mobile -> Right half quick tap (auto-snaps arc toward bullet inside ring)
+    PC     -> Left Click or Space (snaps to bullet if in ring, else cursor)
+- Magnetic Yank (Bullet Flying):
+    Mobile -> Right half press & hold to curve bullet back toward player
+    PC     -> Hold Right Click or Shift
+- Pause / Retry:
+    Mobile -> Top-corner tap / tap-to-retry
+    PC     -> Esc / R for instant zero-latency restart
+
+================================================================================
+2. CORE COMBAT & PHYSICS SPECIFICATION
+================================================================================
+PLAYER STATS (v1.0 Default — Iron Crown)
+- HP:              3 Hearts (0.8s invulnerability frames on hit)
+- Move Speed:      280 px/s (snappy zero-drift acceleration/deceleration)
+- Parry Ring:      Inner Hit Radius 58 px | Outer Slowmo Trigger Radius 110 px
+- Parry Cooldown:  0.28s on whiff | Instant reset on successful bullet parry
+
+BULLET ESCALATION TIERS
+- Tier 1 (Off-White #F4F4F0 | 520 px/s):
+    Bounces off Aegis shields; caught by Vex. Safe to player.
+- Tier 2 (Matte Gold #F5B841 | 820 px/s):
+    Pierces enemies; shatters Aegis shields & Vex. Safe on wall bounce;
+    lethal if returned by Boss.
+- Tier 3 (Crimson #E63946 | 1250 px/s):
+    One-shots all standard enemies; breaks Boss posture.
+    LETHAL to player if you miss the parry window.
+
+CRITICAL PHYSICS RULES (ANTI-JANK SPEC)
+- Sub-Stepped Collision (Mandatory): Never move the bullet in one frame step.
+  Split every frame into 6-8 micro-steps (max step <= bulletRadius * 0.5)
+  using circle-vs-segment math so Tier 3 bullets never tunnel through walls.
+- Magnetic Yank Physics: Holding Yank applies a smooth steering force pulling
+  the bullet's velocity vector toward the player without killing speed.
+- Danger-Zone Micro-Slowmo: When a lethal bullet (Tier 3 or hostile Boss
+  return) enters the 110 px outer ring, timeScale dips to 0.78 for up to
+  0.18s, snapping back to 1.0 on parry or exit.
+
+================================================================================
+3. v1.0 CONTENT LOCK
+================================================================================
+RUN STRUCTURE (10-Room Vertical Slice)
+- Rooms 1-4: Combat Waves (Dart -> Aegis -> Lance -> Vex) + 3-Card Draft
+- Room 5:    Elite Arena (45-deg reflector slabs + mixed squad) + Rare Draft
+- Rooms 6-9: Escalated Waves with tighter arena geometry + 3-Card Draft
+- Room 10:   Boss #1 — THE ARBITER (3-Phase Duel) -> Victory / Endless toggle
+
+ENEMY ROSTER (4 Geometric Archetypes)
+1. DART (Acute Triangle)
+   - Pack swarmer (spawns in groups of 3-4). Locks on 0.4s, then lunges.
+   - Tier 1 kills & bounces; Tier 2+ pierces entire pack.
+2. AEGIS (Hexagon + Bronze Front Arc)
+   - Rotates its 140-degree front shield toward the BULLET.
+   - Tier 1 ricochets off front (kills from rear); Tier 2+ shatters & kills.
+3. LANCE (Spinning Hollow Diamond)
+   - Backline sniper. Dashed track (1.0s) -> solid crimson lock (0.35s) ->
+     instant rail beam. Dies to any Tier; bullet contact cancels charge.
+4. VEX (Hollow Square + Capture Ring)
+   - Catches Tier 1 bullets for 0.6s and fires them back as hostile shots
+     (trains parry timing for Boss #1). Tier 2+ rips straight through it.
+
+BOSS #1 — THE ARBITER (Dead-Man's Volley)
+- Silhouette: Large obsidian octagon orbited by 3 Chevron Blades (1 blade =
+  1 phase) and 3 Posture Pips below the core.
+- Core Loop: Cannot be chipped by Tier 1. Win a 3-Hit Rally (Shoot -> Parry
+  to Tier 2 -> Parry to Tier 3 -> GUARD BREAK) to shatter 1 chevron blade.
+  Dodging out of a rally resets posture safely instead of forcing cheap deaths.
+- Phase 1 (The Duel): Open arena. Direct returns + Horizon Cleave floor sweep
+  if player stalls without firing for > 3s.
+- Phase 2 (The Ricochet): Two 45-deg matte reflector slabs rise mid-arena.
+  Boss banks returns off walls (0.25s dashed bounce telegraph) and mixes in
+  a 0.35s Catch Feint pause to punish blind tap-mashing.
+- Phase 3 (Crown Overdrive): Bullet never drops below Tier 2. Boss uses
+  Afterimage Blink immediately after batting the bullet, requiring Magnetic
+  Yank curves or angled bank counters.
+
+THE 12 LAUNCH MUTATIONS (Plugged Into 6 Engine Hooks)
+Hooks: onFire | onTick | onBounce | onParry | onYank | onKill
+
+ 1. Tether Wire     [onBounce] Connects last 2 wall hits with a razor laser (2.5s)
+ 2. Prism Split     [onBounce] Every 3rd bounce spawns 2 phantom bullets at +-45 deg
+ 3. Snowball        [onKill]   Bullet grows +18% per kill (max 2.4x) for the room
+ 4. Blink-Swap      [onParry]  Whiffing far from bullet teleports you to it (3s CD)
+ 5. Static Arc      [onTick]   Tier 2+ bullets zap enemies within 65 px
+ 6. Ricochet Amp    [onBounce] Every 4th wall bounce auto-upgrades +1 Tier (max T2)
+ 7. Gravity Well    [onYank]   Holding Yank pulls nearby enemies toward bullet path
+ 8. Overclock Ring  [onParry]  Parry ring +25% wider + radial knockback on hit
+ 9. Glass Shard     [onKill]   Killed enemies burst into 3 kinetic splinters
+10. Phantom Trail   [onTick]   Leaves explosive afterimages every 80 px at Tier 3
+11. Siphon Edge     [onParry]  Every 5 parries without taking damage restores 1 HP
+12. Cursed Crown    [onFire]   (Curse) Bullet launches directly at Tier 3 Crimson
+
+================================================================================
+4. VISUAL STYLE, SHADERS & AUDIO DIRECTION
+================================================================================
+MATTE HIGH-CONTRAST PALETTE (No generic shadowBlur spam)
+- Arena Floor:   Deep Matte Obsidian (#0F1014) + faint 1px grid (#1A1D24)
+- Walls/Slabs:   Slate Charcoal (#232732) + crisp Off-White inner edge (#D9DCE6)
+- Player:        Stark White minimal diamond-chevron + translucent parry ring
+- Telegraphs:    Signal Crimson (#E63946) & Warning Amber (#F59E0B)
+
+JUICE & IMPACT BUDGET
+- Hit-Stop:      55ms (Tier 2 parry) | 85ms (Tier 3 parry) | 160ms (Guard Break)
+- Impact Frames: 2-frame inverted B&W flash via PixiJS ColorMatrixFilter
+                 (negative()), toggled back to null immediately for 60 FPS.
+- Shaders:       ShockwaveFilter ripple on Tier 3 parry & Boss breaks;
+                 brief RGBSplitFilter snap on boss clangs.
+- Dynamic Audio: Tone.js procedural synth (zero MP3s). Unlocked on first tap.
+                 Boss rally clangs pitch up +2 semitones per consecutive hit.
+- Haptics:       navigator.vibrate() on web; swap to Capacitor Haptics on APK.
+
+================================================================================
+5. TECH STACK & MODULAR FILE ARCHITECTURE
+================================================================================
+PINNED LIBRARIES (CDN / ES Module Ready)
+- Renderer:        PixiJS v8 (pixi.js v8.24.0)
+- Post-Processing: pixi-filters v6 (v6.1.5)
+- Audio Engine:    Tone.js (tone v15.1.22)
+- UI & Motion:     GSAP 3 (gsap v3.15.1 — 100% free including bonus plugins)
+- Physics:         Custom sub-stepped JS vector math (src/physics.js)
+
+FILE STRUCTURE (Keep every module under ~350 lines to prevent AI drift)
+one-shot-crown/
+|-- index.html          Viewport lock, PC arcade frame, HUD & Draft overlays
+|-- style.css           Matte typography, 9:16 + PC sidebar framing, touch lock
+|-- src/
+    |-- config.js       Master constants: 540x960 bounds, colors, speeds, timings
+    |-- main.js         PixiJS v8 init, fixed-timestep loop, state machine
+    |-- hooks.js        Event bus: onFire, onTick, onBounce, onParry, onYank, onKill
+    |-- input.js        Unified Touch (2-zone) + PC (WASD/Mouse) -> InputState
+    |-- physics.js      Sub-stepped circle-vs-segment CCD, bounce, Yank steering
+    |-- entities.js     Player, Bullet (ribbon trail), Enemy & Boss base classes
+    |-- enemies.js      Registry: Dart, Aegis, Lance, Vex + Boss #1 (The Arbiter)
+    |-- mutations.js    Registry: 12 plug-and-play mutations wired to hooks.js
+    |-- arenas.js       Coordinate layouts for Rooms 1-10 (walls & 45-deg slabs)
+    |-- fx.js           Hit-stop manager, pooled particles, shake, Pixi filters
+    |-- audio.js        Tone.js synth patches + dynamic rally pitch shifter
+    |-- ui.js           GSAP HUD, 3-card Draft, PC sidebars, localStorage bests
+
+================================================================================
+6. THE 6-PROMPT AI BUILD ROADMAP
+================================================================================
+Test every milestone on BOTH PC and Mobile before moving to the next prompt:
+
+Prompt 1 — Core Shell, Cross-Platform Viewport & Ricochet
+  Scaffold project, 540x960 PixiJS v8 stage with PC sidebars, unified Touch +
+  WASD/Mouse controls, laser aim, and sub-stepped zero-tunneling wall bounces.
+
+Prompt 2 — Parry, Tiers, Yank & Juice
+  Tap/Click parry with auto-snap ring, Tier 1/2/3 scaling, Magnetic Yank curve,
+  Danger-Zone slowmo, hit-stop, B&W impact frames, ShockwaveFilter, Tone.js SFX.
+
+Prompt 3 — The 4 Enemies & Wave Loop
+  Spawn telegraphs, Dart/Aegis/Lance/Vex AI, arena reflector geometry, HP/hearts,
+  and instant retry loop.
+
+Prompt 4 — Hook Engine & 12-Mutation Draft
+  Wire up hooks.js, implement all 12 launch mutations, and build the GSAP
+  3-card Mutation Draft screen between rooms.
+
+Prompt 5 — Boss #1 (The Arbiter)
+  Full 3-phase Dead-Man's Volley fight with posture pips, Phase 2 reflectors &
+  feints, Phase 3 Afterimage Blink, and Guard Break finisher sequence.
+
+Prompt 6 — Polish, Meta & Packaging Readiness
+  Title screen, live PC sidebar HUD, combo/score tracking in localStorage,
+  mobile 60 FPS audit, and Capacitor Android wrap prep.
+================================================================================

@@ -1,0 +1,1548 @@
+﻿import * as PIXI from 'pixi.js';
+import {
+  ARENA_WIDTH,
+  ARENA_HEIGHT,
+  ARENA_POLYGON,
+  WALL_SEGMENTS,
+  WALL_INSET,
+  CORNER_CHAMFER,
+  COLORS,
+  TIER_CONFIG,
+  PARRY_CONFIG,
+  INPUT_CONFIG,
+} from './config.js';
+import { getArenaLayout } from './arenas.js';
+
+function flattenPoints(pts) {
+  const flat = [];
+  for (let i = 0; i < pts.length; i++) {
+    flat.push(pts[i].x, pts[i].y);
+  }
+  return flat;
+}
+
+function createMatteGrainTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.createImageData(size, size);
+  const data = imgData.data;
+
+  let seed = 1337;
+  for (let i = 0; i < data.length; i += 4) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const v = (seed >>> 24) & 0xff;
+    data[i] = v;
+    data[i + 1] = v;
+    data[i + 2] = v;
+    data[i + 3] = 10;
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return PIXI.Texture.from(canvas);
+}
+
+export function buildArenaContainer() {
+  const container = new PIXI.Container();
+  const polyFlat = flattenPoints(ARENA_POLYGON);
+
+  const outerWall = new PIXI.Graphics();
+  outerWall.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill({ color: COLORS.wallOuter });
+  container.addChild(outerWall);
+
+  const bevelInset = WALL_INSET - 6;
+  const bevelChamfer = CORNER_CHAMFER - 2.5;
+  const bx0 = bevelInset;
+  const bx1 = ARENA_WIDTH - bevelInset;
+  const by0 = bevelInset;
+  const by1 = ARENA_HEIGHT - bevelInset;
+  const bevelPoly = [
+    bx0 + bevelChamfer, by0,
+    bx1 - bevelChamfer, by0,
+    bx1, by0 + bevelChamfer,
+    bx1, by1 - bevelChamfer,
+    bx1 - bevelChamfer, by1,
+    bx0 + bevelChamfer, by1,
+    bx0, by1 - bevelChamfer,
+    bx0, by0 + bevelChamfer,
+  ];
+  const bevelGfx = new PIXI.Graphics();
+  bevelGfx.poly(bevelPoly).fill({ color: COLORS.wallBevel });
+  container.addChild(bevelGfx);
+
+  const floorContainer = new PIXI.Container();
+  const floorMask = new PIXI.Graphics();
+  floorMask.poly(polyFlat).fill({ color: 0xffffff });
+  floorContainer.addChild(floorMask);
+  floorContainer.mask = floorMask;
+
+  const floorBase = new PIXI.Graphics();
+  floorBase.poly(polyFlat).fill({ color: COLORS.floorBase });
+  floorContainer.addChild(floorBase);
+
+  const grid = new PIXI.Graphics();
+  const step = 45;
+  const cols = Math.ceil(ARENA_WIDTH / step);
+  const rows = Math.ceil(ARENA_HEIGHT / step);
+
+  for (let c = 0; c <= cols; c++) {
+    const x = c * step;
+    grid.moveTo(x, 0).lineTo(x, ARENA_HEIGHT);
+  }
+  for (let r = 0; r <= rows; r++) {
+    const y = r * step;
+    grid.moveTo(0, y).lineTo(ARENA_WIDTH, y);
+  }
+  grid.stroke({ width: 1, color: COLORS.tacticalGrid, alpha: 0.9 });
+
+  const crossHalf = 2.5;
+  for (let c = 1; c < cols; c += 2) {
+    for (let r = 1; r < rows; r += 2) {
+      const x = c * step;
+      const y = r * step;
+      grid.moveTo(x - crossHalf, y).lineTo(x + crossHalf, y);
+      grid.moveTo(x, y - crossHalf).lineTo(x, y + crossHalf);
+    }
+  }
+  grid.stroke({ width: 1, color: COLORS.wallEdge, alpha: 0.14 });
+  floorContainer.addChild(grid);
+
+  const cx = ARENA_WIDTH * 0.5;
+  const cy = ARENA_HEIGHT * 0.5;
+  const watermark = new PIXI.Graphics();
+  watermark
+    .poly([
+      cx - 56, cy + 30,
+      cx - 66, cy - 22,
+      cx - 28, cy + 2,
+      cx, cy - 42,
+      cx + 28, cy + 2,
+      cx + 66, cy - 22,
+      cx + 56, cy + 30,
+    ])
+    .stroke({ width: 2, color: COLORS.wallEdge, alpha: 0.05 });
+  watermark
+    .rect(cx - 56, cy + 38, 112, 8)
+    .stroke({ width: 1.5, color: COLORS.wallEdge, alpha: 0.05 });
+  watermark
+    .circle(cx, cy - 52, 4)
+    .fill({ color: COLORS.wallEdge, alpha: 0.05 });
+  floorContainer.addChild(watermark);
+
+  const brackets = new PIXI.Graphics();
+  const bOff = 18;
+  const bLen = 14;
+  const cornerMarks = [
+    [WALL_INSET + CORNER_CHAMFER + bOff, WALL_INSET + bOff, 1, 1],
+    [ARENA_WIDTH - WALL_INSET - CORNER_CHAMFER - bOff, WALL_INSET + bOff, -1, 1],
+    [ARENA_WIDTH - WALL_INSET - CORNER_CHAMFER - bOff, ARENA_HEIGHT - WALL_INSET - bOff, -1, -1],
+    [WALL_INSET + CORNER_CHAMFER + bOff, ARENA_HEIGHT - WALL_INSET - bOff, 1, -1],
+  ];
+  for (const [mx, my, sx, sy] of cornerMarks) {
+    brackets
+      .moveTo(mx, my + sy * bLen)
+      .lineTo(mx, my)
+      .lineTo(mx + sx * bLen, my);
+  }
+  brackets.stroke({ width: 1.5, color: COLORS.wallEdge, alpha: 0.16 });
+  floorContainer.addChild(brackets);
+
+  const grainTex = createMatteGrainTexture();
+  const grainSprite = new PIXI.TilingSprite({
+    texture: grainTex,
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
+  });
+  floorContainer.addChild(grainSprite);
+  container.addChild(floorContainer);
+
+  // Interior Obstacles Layer
+  const obstaclesGfx = new PIXI.Graphics();
+  container.addChild(obstaclesGfx);
+
+  const innerRail = new PIXI.Graphics();
+  innerRail.poly(polyFlat).stroke({ width: 2, color: COLORS.wallEdge, alpha: 0.92 });
+  container.addChild(innerRail);
+
+  const flashContainer = new PIXI.Container();
+  const wallFlashes = [];
+  for (let i = 0; i < 14; i++) {
+    const strip = new PIXI.Graphics();
+    strip.rect(-22, -2, 44, 4).fill({ color: COLORS.wallEdge });
+    strip.visible = false;
+    strip.alpha = 0;
+    flashContainer.addChild(strip);
+    wallFlashes.push({
+      gfx: strip,
+      life: 0,
+      maxLife: 0.24,
+    });
+  }
+  container.addChild(flashContainer);
+
+  let activeSegments = WALL_SEGMENTS;
+
+  function setLayout(layoutKey) {
+    const layout = getArenaLayout(layoutKey);
+    activeSegments = layout.allSegments;
+    obstaclesGfx.clear();
+
+    for (const poly of layout.polygons) {
+      const flat = flattenPoints(poly);
+      obstaclesGfx
+        .poly(flat)
+        .fill({ color: COLORS.obstacleFill })
+        .stroke({ width: 4, color: COLORS.obstacleBevel });
+      obstaclesGfx
+        .poly(flat)
+        .stroke({ width: 1.8, color: COLORS.wallEdge, alpha: 0.9 });
+    }
+  }
+
+  function triggerWallFlash(x, y, seg, color = COLORS.wallEdge) {
+    if (!seg) return;
+    let slot = wallFlashes.find((f) => f.life <= 0);
+    if (!slot) {
+      slot = wallFlashes.reduce((a, b) => (a.life < b.life ? a : b));
+    }
+    slot.life = slot.maxLife;
+    slot.gfx.clear();
+    const w = Math.min(44, seg.len * 0.85);
+    slot.gfx.rect(-w * 0.5, -2, w, 4).fill({ color });
+    slot.gfx.position.set(x, y);
+    slot.gfx.rotation = Math.atan2(seg.ty, seg.tx);
+    slot.gfx.alpha = 1.0;
+    slot.gfx.visible = true;
+  }
+
+  function updateWallFlashes(dt) {
+    for (let i = 0; i < wallFlashes.length; i++) {
+      const f = wallFlashes[i];
+      if (f.life > 0) {
+        f.life -= dt;
+        if (f.life <= 0) {
+          f.life = 0;
+          f.gfx.visible = false;
+          f.gfx.alpha = 0;
+        } else {
+          const t = f.life / f.maxLife;
+          f.gfx.alpha = t * t;
+        }
+      }
+    }
+  }
+
+  return {
+    container,
+    setLayout,
+    getActiveSegments: () => activeSegments,
+    triggerWallFlash,
+    updateWallFlashes,
+  };
+}
+
+/**
+ * Fixed Player Rig ("The Crowned Vessel"):
+ * - Unified upperBody rotating to aimAngle (zero split rotation!)
+ * - Exterior twin-prong railgun cradling mini Crown Bullet + flank parry blade
+ * - Tapered 6-node ribbon cloak
+ */
+export function createPlayerRig() {
+  const root = new PIXI.Container();
+  const cloakGfx = new PIXI.Graphics();
+  const tetherGfx = new PIXI.Graphics();
+  const slashGfx = new PIXI.Graphics();
+
+  // 1. Unrotated Ground Shadow
+  const shadow = new PIXI.Graphics();
+  shadow.ellipse(0, 3, 15, 11).fill({ color: COLORS.shadow, alpha: 0.45 });
+  root.addChild(shadow);
+
+  // 2. Tactical Parry & Danger Rings
+  const parryRing = new PIXI.Container();
+  const outerDangerRing = new PIXI.Graphics();
+  const innerRing = new PIXI.Graphics();
+
+  function drawRings(dangerWarning, parryPulseScale, ringRadiusMult = 1) {
+    outerDangerRing.clear();
+    const outerR = PARRY_CONFIG.outerDangerRadius;
+    const dashCount = 36;
+    const dangerColor = dangerWarning ? COLORS.tier3 : COLORS.wallEdge;
+    const dangerAlpha = dangerWarning ? 0.55 : 0.06;
+    for (let i = 0; i < dashCount; i++) {
+      const a0 = (i / dashCount) * Math.PI * 2;
+      const a1 = ((i + 0.48) / dashCount) * Math.PI * 2;
+      outerDangerRing
+        .moveTo(Math.cos(a0) * outerR, Math.sin(a0) * outerR)
+        .lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+    }
+    outerDangerRing.stroke({ width: dangerWarning ? 1.8 : 1, color: dangerColor, alpha: dangerAlpha });
+
+    innerRing.clear();
+    const innerR = PARRY_CONFIG.innerRingRadius * parryPulseScale * ringRadiusMult;
+    innerRing.circle(0, 0, innerR).stroke({
+      width: parryPulseScale > 1.02 ? 2.2 : 1.2,
+      color: COLORS.wallEdge,
+      alpha: parryPulseScale > 1.02 ? 0.55 : 0.18,
+    });
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      innerRing
+        .moveTo(cos * (innerR - 4), sin * (innerR - 4))
+        .lineTo(cos * (innerR + 5), sin * (innerR + 5));
+    }
+    innerRing.stroke({ width: 1.8, color: COLORS.wallEdge, alpha: 0.3 });
+  }
+  drawRings(false, 1);
+  parryRing.addChild(outerDangerRing);
+  parryRing.addChild(innerRing);
+  root.addChild(parryRing);
+
+  // 3. Unified Upper Body (+X forward, rotates smoothly to aimAngle)
+  const upperBody = new PIXI.Container();
+  root.addChild(upperBody);
+
+  // Chassis
+  const chassis = new PIXI.Container();
+  const underHull = new PIXI.Graphics();
+  underHull
+    .poly([14, 0, 6, 13, -10, 14, -15, 0, -10, -14, 6, -13])
+    .fill({ color: COLORS.playerUnderplate })
+    .stroke({ width: 1.5, color: COLORS.armorTrim });
+  chassis.addChild(underHull);
+
+  // Two symmetrical wing-shoulder plates separated by 3px dark spine seam
+  const leftPlate = new PIXI.Graphics();
+  leftPlate
+    .poly([10, -2, -9, -12, -12, -4, 3, -1.8])
+    .fill({ color: COLORS.playerArmor })
+    .stroke({ width: 1, color: COLORS.armorTrim });
+  chassis.addChild(leftPlate);
+
+  const rightPlate = new PIXI.Graphics();
+  rightPlate
+    .poly([10, 2, -9, 12, -12, 4, 3, 1.8])
+    .fill({ color: COLORS.playerArmor })
+    .stroke({ width: 1, color: COLORS.armorTrim });
+  chassis.addChild(rightPlate);
+
+  // Front angled dark-glass visor + glowing eye slit
+  const visorFrame = new PIXI.Graphics();
+  visorFrame
+    .poly([11, 0, 6, 5.5, 4, 0, 6, -5.5])
+    .fill({ color: 0x0B0D13 })
+    .stroke({ width: 1, color: COLORS.armorTrim });
+  chassis.addChild(visorFrame);
+
+  const visorSlit = new PIXI.Graphics();
+  upperBody.addChild(chassis);
+  upperBody.addChild(visorSlit);
+
+  // 4. Crown Halo (3 sharp #F5B841 micro-chevrons behind rear collar)
+  const crownHalo = new PIXI.Container();
+  const chevrons = [];
+  for (let i = 0; i < 3; i++) {
+    const chev = new PIXI.Graphics();
+    chev.poly([5, 0, -3, -3.8, -1, 0, -3, 3.8]).fill({ color: COLORS.coreAccent });
+    crownHalo.addChild(chev);
+    chevrons.push(chev);
+  }
+  upperBody.addChild(crownHalo);
+
+  // 5. Exterior Twin-Prong Railgun + Flank Parry Blade (Zero center clipping)
+  const weaponGroup = new PIXI.Container();
+  const prongLeft = new PIXI.Graphics();
+  prongLeft
+    .poly([11, -5.8, 25, -4.4, 25, -2.5, 11, -3.4])
+    .fill({ color: 0x1A1E29 })
+    .stroke({ width: 1.2, color: COLORS.playerArmor });
+
+  const prongRight = new PIXI.Graphics();
+  prongRight
+    .poly([11, 5.8, 25, 4.4, 25, 2.5, 11, 3.4])
+    .fill({ color: 0x1A1E29 })
+    .stroke({ width: 1.2, color: COLORS.playerArmor });
+
+  const chamberBullet = new PIXI.Graphics();
+  chamberBullet
+    .poly([23.5, 0, 19, -2.8, 14.5, 0, 19, 2.8])
+    .fill({ color: COLORS.playerArmor })
+    .stroke({ width: 1, color: COLORS.coreAccent });
+
+  const muzzleFlash = new PIXI.Graphics();
+  muzzleFlash
+    .poly([26, 0, 32, -5.5, 40, 0, 32, 5.5])
+    .stroke({ width: 1.8, color: COLORS.playerArmor });
+  muzzleFlash.visible = false;
+
+  // Kinetic Parry Blade outside right shoulder flank (pivot x: +4, y: +13)
+  const flankBladePivot = new PIXI.Container();
+  flankBladePivot.position.set(4, 13);
+  const flankBladeGfx = new PIXI.Graphics();
+  flankBladePivot.addChild(flankBladeGfx);
+
+  weaponGroup.addChild(prongLeft);
+  weaponGroup.addChild(prongRight);
+  weaponGroup.addChild(chamberBullet);
+  weaponGroup.addChild(muzzleFlash);
+  weaponGroup.addChild(flankBladePivot);
+  upperBody.addChild(weaponGroup);
+
+  function updateWeaponMorph(morph, recoil, flashAlpha, parryReady, slashProgress, swingDir, tierColor, elapsed) {
+    // Loaded (morph=0): prongs at front (x:11..25, y:+/-5.5); Empty (morph=1): tuck into shoulders (x:2..12, y:+/-9.5)
+    const tuckX = -morph * 9 + (1 - morph) * (-recoil);
+    const tuckY = morph * 4 + (1 - morph) * (recoil * 0.42);
+    prongLeft.position.set(tuckX, -tuckY);
+    prongLeft.rotation = -morph * 0.14;
+    prongRight.position.set(tuckX, tuckY);
+    prongRight.rotation = morph * 0.14;
+
+    if (morph < 0.25) {
+      chamberBullet.visible = true;
+      chamberBullet.alpha = 1 - morph * 4;
+      const pulse = 1 + Math.sin(elapsed * 7) * 0.08;
+      chamberBullet.scale.set(pulse);
+    } else {
+      chamberBullet.visible = false;
+    }
+
+    if (flashAlpha > 0.02) {
+      muzzleFlash.visible = true;
+      muzzleFlash.alpha = flashAlpha;
+      muzzleFlash.scale.set(0.85 + flashAlpha * 0.45);
+    } else {
+      muzzleFlash.visible = false;
+    }
+
+    // Visor slit echoes current tier
+    visorSlit.clear();
+    visorSlit
+      .poly([9.5, 0, 7, 3.2, 6, 0, 7, -3.2])
+      .fill({ color: morph < 0.5 ? COLORS.coreAccent : tierColor });
+
+    // Kinetic Parry Blade outside right shoulder flank
+    flankBladeGfx.clear();
+    if (morph > 0.05) {
+      const ext = morph;
+      flankBladePivot.visible = true;
+      // Guard stance angled back; swings rapidly across front arc on Parry
+      const guardAngle = -2.35;
+      const swingAngle = slashProgress > 0
+        ? guardAngle + Math.sin(slashProgress * Math.PI) * 2.9 * swingDir
+        : guardAngle;
+      flankBladePivot.rotation = swingAngle;
+
+      const bladeLen = 19 * ext;
+      flankBladeGfx
+        .poly([0, -1.5, bladeLen, -0.5, bladeLen + 4, 0, bladeLen, 2.2, 0, 2])
+        .fill({ color: parryReady ? tierColor : COLORS.playerArmor, alpha: ext })
+        .stroke({ width: 1, color: COLORS.armorTrim, alpha: ext });
+
+      if (parryReady) {
+        flankBladeGfx
+          .poly([bladeLen + 4, 0, bladeLen - 2, -3, bladeLen - 6, 0, bladeLen - 2, 3])
+          .fill({ color: COLORS.playerArmor, alpha: 0.95 });
+      }
+    } else {
+      flankBladePivot.visible = false;
+    }
+  }
+
+  function renderCloak(nodes, widths, tierColor) {
+    cloakGfx.clear();
+    if (nodes.length < 2) return;
+
+    const leftPts = [];
+    const rightPts = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const prev = nodes[Math.max(0, i - 1)];
+      const next = nodes[Math.min(nodes.length - 1, i + 1)];
+      let tx = next.x - prev.x;
+      let ty = next.y - prev.y;
+      const len = Math.hypot(tx, ty) || 1;
+      tx /= len;
+      ty /= len;
+      const nx = -ty;
+      const ny = tx;
+
+      const halfW = (widths[i] ?? 1) * 0.5;
+      leftPts.push(n.x + nx * halfW, n.y + ny * halfW);
+      rightPts.unshift(n.x - nx * halfW, n.y - ny * halfW);
+    }
+
+    cloakGfx
+      .poly(leftPts.concat(rightPts))
+      .fill({ color: COLORS.cloakFill, alpha: 0.96 })
+      .stroke({ width: 1, color: tierColor, alpha: 0.55 });
+  }
+
+  function renderTether(active, px, py, bx, by, elapsed, tierColor) {
+    tetherGfx.clear();
+    if (!active) return;
+
+    const dx = bx - px;
+    const dy = by - py;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 10) return;
+
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    const curveOffset = Math.sin(elapsed * 8) * Math.min(22, dist * 0.08);
+    const ctrlX = (px + bx) * 0.5 + nx * curveOffset;
+    const ctrlY = (py + by) * 0.5 + ny * curveOffset;
+
+    const steps = 16;
+    tetherGfx.moveTo(px, py);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const it = 1 - t;
+      tetherGfx.lineTo(
+        it * it * px + 2 * it * t * ctrlX + t * t * bx,
+        it * it * py + 2 * it * t * ctrlY + t * t * by
+      );
+    }
+    tetherGfx.stroke({ width: 1.5, color: tierColor, alpha: 0.48 });
+
+    for (let c = 0; c < 3; c++) {
+      const phase = (elapsed * 2.2 + c / 3) % 1;
+      const t = 1 - phase;
+      const it = 1 - t;
+      const qx = it * it * px + 2 * it * t * ctrlX + t * t * bx;
+      const qy = it * it * py + 2 * it * t * ctrlY + t * t * by;
+      const ang = Math.atan2(py - by, px - bx);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const perpX = -sin;
+      const perpY = cos;
+
+      tetherGfx
+        .moveTo(qx - cos * 5 + perpX * 5, qy - sin * 5 + perpY * 5)
+        .lineTo(qx + cos * 4, qy + sin * 4)
+        .lineTo(qx - cos * 5 - perpX * 5, qy - sin * 5 - perpY * 5)
+        .stroke({ width: 1.8, color: COLORS.playerArmor, alpha: 0.85 * (1 - Math.abs(phase - 0.5) * 1.4) });
+    }
+
+    const ringPhase = (elapsed * 2.6) % 1;
+    const suctionR = 66 * (1 - ringPhase) + 18;
+    tetherGfx
+      .circle(px, py, suctionR)
+      .stroke({ width: 1.2, color: tierColor, alpha: 0.25 * ringPhase });
+  }
+
+  function renderSlash(active, px, py, aimAngle, progress, swingDir, hitFlash, tierColor) {
+    slashGfx.clear();
+    if (!active) return;
+
+    const fade = Math.max(0, 1 - progress);
+    const sweepSpan = (150 * Math.PI) / 180;
+    const outerR = 64 + progress * 10;
+    const maxThickness = (hitFlash ? 24 : 18) * fade;
+    if (maxThickness < 0.8) return;
+
+    const steps = 16;
+    const outerPts = [];
+    const innerPts = [];
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const localA = (t - 0.5) * sweepSpan * swingDir;
+      const a = aimAngle + localA;
+      const taper = Math.sin(t * Math.PI);
+      const thick = maxThickness * taper;
+
+      outerPts.push(px + Math.cos(a) * outerR, py + Math.sin(a) * outerR);
+      innerPts.unshift(px + Math.cos(a) * (outerR - thick), py + Math.sin(a) * (outerR - thick));
+    }
+
+    const fillColor = hitFlash ? COLORS.playerArmor : tierColor;
+    slashGfx
+      .poly(outerPts.concat(innerPts))
+      .fill({ color: fillColor, alpha: (hitFlash ? 0.96 : 0.72) * fade })
+      .stroke({ width: 1.2, color: tierColor, alpha: 0.9 * fade });
+  }
+
+  return {
+    root,
+    upperBody,
+    cloakGfx,
+    tetherGfx,
+    slashGfx,
+    parryRing,
+    crownHalo,
+    chevrons,
+    drawRings,
+    updateWeaponMorph,
+    renderCloak,
+    renderTether,
+    renderSlash,
+  };
+}
+
+/**
+ * 4 High-Craft Animated Geometric Enemy Rigs + Wireframe Spawn Telegraphs
+ */
+export function createEnemyRig(type, enemyLayer, beamLayer) {
+  const root = new PIXI.Container();
+  const telegraphGfx = new PIXI.Graphics();
+  const beamGfx = new PIXI.Graphics();
+
+  enemyLayer.addChild(telegraphGfx);
+  enemyLayer.addChild(root);
+  beamLayer.addChild(beamGfx);
+
+  root.visible = false;
+
+  // Build archetype-specific multi-part rig
+  let wingLeft = null;
+  let wingRight = null;
+  let thruster = null;
+  let shieldGroup = null;
+  let outerFrame = null;
+  let caliperLeft = null;
+  let caliperRight = null;
+  let prismCore = null;
+  let brackets = [];
+  let innerRune = null;
+  let captureRing = null;
+
+  if (type === 'DART') {
+    const core = new PIXI.Graphics();
+    core
+      .poly([15, 0, -10, -6, -6, 0, -10, 6])
+      .fill({ color: COLORS.enemyDark })
+      .stroke({ width: 1.2, color: COLORS.wallEdge });
+    root.addChild(core);
+
+    wingLeft = new PIXI.Graphics();
+    wingLeft
+      .poly([6, -2, -13, -12, -8, -2])
+      .fill({ color: COLORS.wallEdge })
+      .stroke({ width: 1, color: COLORS.armorTrim });
+    root.addChild(wingLeft);
+
+    wingRight = new PIXI.Graphics();
+    wingRight
+      .poly([6, 2, -13, 12, -8, 2])
+      .fill({ color: COLORS.wallEdge })
+      .stroke({ width: 1, color: COLORS.armorTrim });
+    root.addChild(wingRight);
+
+    thruster = new PIXI.Graphics();
+    thruster.poly([-6, 0, -11, -3, -15, 0, -11, 3]).fill({ color: COLORS.tier3 });
+    root.addChild(thruster);
+  } else if (type === 'AEGIS') {
+    const hex = new PIXI.Graphics();
+    const r = 17;
+    const pts = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      pts.push(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    hex
+      .poly(pts)
+      .fill({ color: 0x1F2430 })
+      .stroke({ width: 1.8, color: 0x2D3446 });
+    // Rear weak-core slit
+    hex.rect(-15, -4, 4, 8).fill({ color: COLORS.tier3 });
+    root.addChild(hex);
+
+    shieldGroup = new PIXI.Container();
+    const struts = new PIXI.Graphics();
+    struts
+      .moveTo(8, -10).lineTo(18, -13)
+      .moveTo(8, 10).lineTo(18, 13)
+      .stroke({ width: 2.2, color: COLORS.enemySteel });
+    shieldGroup.addChild(struts);
+
+    // 140-degree curved bronze front shield plate at r = 22
+    const shieldPlate = new PIXI.Graphics();
+    const halfArc = (70 * Math.PI) / 180;
+    const outerPts = [];
+    const innerPts = [];
+    for (let i = 0; i <= 10; i++) {
+      const a = -halfArc + (i / 10) * (halfArc * 2);
+      outerPts.push(Math.cos(a) * 24, Math.sin(a) * 24);
+      innerPts.unshift(Math.cos(a) * 19, Math.sin(a) * 19);
+    }
+    shieldPlate
+      .poly(outerPts.concat(innerPts))
+      .fill({ color: COLORS.bronzeShield })
+      .stroke({ width: 1.5, color: COLORS.bronzeBevel });
+    shieldGroup.addChild(shieldPlate);
+    root.addChild(shieldGroup);
+  } else if (type === 'LANCE') {
+    outerFrame = new PIXI.Graphics();
+    outerFrame
+      .poly([0, -19, 13, 0, 0, 19, -13, 0])
+      .fill({ color: COLORS.enemyDark, alpha: 0.9 })
+      .stroke({ width: 1.6, color: 0xD9DCE6 });
+    root.addChild(outerFrame);
+
+    caliperLeft = new PIXI.Graphics();
+    caliperLeft
+      .poly([2, -8, 16, -5, 13, -2, 0, -4])
+      .fill({ color: 0xD9DCE6 });
+    root.addChild(caliperLeft);
+
+    caliperRight = new PIXI.Graphics();
+    caliperRight
+      .poly([2, 8, 16, 5, 13, 2, 0, 4])
+      .fill({ color: 0xD9DCE6 });
+    root.addChild(caliperRight);
+
+    prismCore = new PIXI.Graphics();
+    prismCore
+      .poly([6, 0, 0, -6, -6, 0, 0, 6])
+      .fill({ color: COLORS.tier3 })
+      .stroke({ width: 1, color: COLORS.playerArmor });
+    root.addChild(prismCore);
+  } else if (type === 'VEX') {
+    captureRing = new PIXI.Graphics();
+    captureRing
+      .circle(0, 0, 48)
+      .stroke({ width: 1.2, color: COLORS.hostileOrange, alpha: 0.24 });
+    root.addChild(captureRing);
+
+    const body = new PIXI.Graphics();
+    body
+      .rect(-13, -13, 26, 26)
+      .fill({ color: COLORS.enemySlate, alpha: 0.92 })
+      .stroke({ width: 1.5, color: COLORS.armorTrim });
+    root.addChild(body);
+
+    innerRune = new PIXI.Graphics();
+    innerRune
+      .poly([0, -8, 8, 0, 0, 8, -8, 0])
+      .stroke({ width: 1.5, color: COLORS.hostileOrange });
+    root.addChild(innerRune);
+
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (const [sx, sy] of corners) {
+      const b = new PIXI.Graphics();
+      b.moveTo(sx * 16, sy * 9).lineTo(sx * 16, sy * 16).lineTo(sx * 9, sy * 16)
+        .stroke({ width: 2.2, color: COLORS.enemySteel });
+      root.addChild(b);
+      brackets.push({ gfx: b, sx, sy });
+    }
+  }
+
+  function updateSpawnTelegraph(active, progress, x, y, facing, elapsed) {
+    telegraphGfx.clear();
+    if (!active) {
+      root.visible = true;
+      return;
+    }
+
+    root.visible = false;
+    const scale = 1.85 - progress * 0.85;
+    const alpha = 0.25 + progress * 0.65;
+    const r = (type === 'AEGIS' ? 18 : type === 'VEX' ? 17 : 15) * scale;
+    const color = type === 'VEX' ? COLORS.hostileOrange : type === 'AEGIS' ? COLORS.bronzeShield : COLORS.tier3;
+
+    if (type === 'DART') {
+      const cos = Math.cos(facing);
+      const sin = Math.sin(facing);
+      const px = -sin;
+      const py = cos;
+      telegraphGfx
+        .poly([
+          x + cos * r, y + sin * r,
+          x - cos * r * 0.8 + px * r * 0.8, y - sin * r * 0.8 + py * r * 0.8,
+          x - cos * r * 0.8 - px * r * 0.8, y - sin * r * 0.8 - py * r * 0.8,
+        ])
+        .stroke({ width: 1.4, color, alpha });
+    } else if (type === 'VEX') {
+      telegraphGfx
+        .rect(x - r, y - r, r * 2, r * 2)
+        .stroke({ width: 1.4, color, alpha });
+    } else {
+      telegraphGfx
+        .poly([x, y - r, x + r, y, x, y + r, x - r, y])
+        .stroke({ width: 1.4, color, alpha });
+    }
+
+    // Shrinking crosshair ticks
+    const tick = r + 7;
+    telegraphGfx
+      .moveTo(x - tick, y).lineTo(x - r + 2, y)
+      .moveTo(x + tick, y).lineTo(x + r - 2, y)
+      .moveTo(x, y - tick).lineTo(x, y - r + 2)
+      .moveTo(x, y + tick).lineTo(x, y + r - 2)
+      .stroke({ width: 1.2, color: COLORS.wallEdge, alpha: alpha * 0.8 });
+  }
+
+  function updateVisuals(enemy, dt, elapsed) {
+    root.position.set(enemy.x, enemy.y);
+
+    // Pop-in overshoot (1.25 -> 1.0)
+    const popScale = enemy.popTimer > 0 ? 1 + (enemy.popTimer / 0.16) * 0.25 : 1;
+
+    beamGfx.clear();
+
+    if (type === 'DART') {
+      root.rotation = enemy.facing;
+      if (enemy.aiState === 'lunge') {
+        root.scale.set(1.3 * popScale, 0.78 * popScale);
+      } else {
+        root.scale.set(popScale);
+      }
+      const sweep = enemy.aiState === 'windup' ? -0.35 : enemy.aiState === 'lunge' ? -0.2 : 0;
+      wingLeft.rotation = sweep;
+      wingRight.rotation = -sweep;
+      thruster.scale.set(0.85 + Math.sin(elapsed * 22) * 0.25);
+    } else if (type === 'AEGIS') {
+      root.rotation = enemy.facing;
+      root.scale.set(popScale);
+      shieldGroup.position.set(-enemy.shieldRecoil, 0);
+    } else if (type === 'LANCE') {
+      root.rotation = enemy.facing;
+      root.scale.set(popScale);
+      outerFrame.rotation = elapsed * 1.4;
+      prismCore.rotation = -elapsed * 3.8;
+      caliperLeft.position.set(0, -enemy.caliperOpen * 4.5);
+      caliperRight.position.set(0, enemy.caliperOpen * 4.5);
+
+      if (enemy.aiState === 'track') {
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(enemy.beamEndX, enemy.beamEndY)
+          .stroke({ width: 1.4, color: COLORS.tier3, alpha: 0.45 });
+      } else if (enemy.aiState === 'lock') {
+        const vib = (Math.random() - 0.5) * 2;
+        beamGfx
+          .moveTo(enemy.x + vib, enemy.y + vib)
+          .lineTo(enemy.beamEndX, enemy.beamEndY)
+          .stroke({ width: 2.4, color: COLORS.playerArmor, alpha: 0.9 });
+      } else if (enemy.aiState === 'fire') {
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(enemy.beamEndX, enemy.beamEndY)
+          .stroke({ width: 12, color: COLORS.tier3, alpha: 0.72 });
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(enemy.beamEndX, enemy.beamEndY)
+          .stroke({ width: 4.5, color: COLORS.playerArmor, alpha: 1 });
+      }
+    } else if (type === 'VEX') {
+      root.rotation = 0;
+      root.scale.set(popScale);
+      const speedMult = enemy.capturedBullet ? 5 : 1;
+      innerRune.rotation += dt * 2.2 * speedMult;
+      const breath = enemy.capturedBullet ? -3.5 : Math.sin(elapsed * 3.5) * 2;
+      for (const b of brackets) {
+        b.gfx.position.set(b.sx * breath, b.sy * breath);
+      }
+      captureRing.scale.set(1 + Math.sin(elapsed * 4.5) * 0.05);
+
+      if (enemy.capturedBullet) {
+        const endX = enemy.x + Math.cos(enemy.aimAngle) * 260;
+        const endY = enemy.y + Math.sin(enemy.aimAngle) * 260;
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(endX, endY)
+          .stroke({ width: 1.8, color: COLORS.hostileOrange, alpha: 0.78 });
+      }
+    }
+  }
+
+  function destroy() {
+    root.removeFromParent();
+    telegraphGfx.removeFromParent();
+    beamGfx.removeFromParent();
+    root.destroy({ children: true });
+    telegraphGfx.destroy();
+    beamGfx.destroy();
+  }
+
+  return {
+    root,
+    updateSpawnTelegraph,
+    updateVisuals,
+    destroy,
+  };
+}
+
+/**
+ * Evolving 3-Tier + Hostile Bullet Rig
+ */
+export function createBulletRig() {
+  const trailGfx = new PIXI.Graphics();
+  const bodyRoot = new PIXI.Container();
+
+  const reticle = new PIXI.Graphics();
+  const wings = new PIXI.Graphics();
+  const machCones = new PIXI.Graphics();
+  const spearhead = new PIXI.Graphics();
+
+  bodyRoot.addChild(reticle);
+  bodyRoot.addChild(wings);
+  bodyRoot.addChild(machCones);
+  bodyRoot.addChild(spearhead);
+
+  let currentKey = '';
+
+  function setAppearance(tier, hostileToPlayer) {
+    const key = `${tier}_${hostileToPlayer ? 1 : 0}`;
+    if (key === currentKey) return;
+    currentKey = key;
+
+    const cfg = TIER_CONFIG[tier] || TIER_CONFIG[1];
+    const bodyColor = hostileToPlayer ? COLORS.hostileOrange : cfg.color;
+    const trailCol = hostileToPlayer ? COLORS.hostileOrange : cfg.trailColor;
+
+    reticle.clear();
+    reticle
+      .poly([0, -11, 11, 0, 0, 11, -11, 0])
+      .stroke({ width: hostileToPlayer ? 1.8 : 1.2, color: trailCol, alpha: 0.85 });
+
+    spearhead.clear();
+    if (tier === 3 && !hostileToPlayer) {
+      spearhead
+        .poly([15, 0, -3, -6, -10, 0, -3, 6])
+        .fill({ color: bodyColor })
+        .stroke({ width: 1.2, color: COLORS.playerArmor });
+      spearhead
+        .moveTo(-6, 0)
+        .lineTo(11, 0)
+        .stroke({ width: 1.6, color: COLORS.playerArmor });
+    } else {
+      spearhead
+        .poly([12, 0, -2, -5.5, -8, 0, -2, 5.5])
+        .fill({ color: bodyColor })
+        .stroke({ width: 1.2, color: hostileToPlayer ? COLORS.playerArmor : COLORS.armorTrim });
+      spearhead
+        .moveTo(-5, 0)
+        .lineTo(8, 0)
+        .stroke({ width: 1.2, color: tier === 2 || hostileToPlayer ? COLORS.playerArmor : COLORS.armorTrim });
+    }
+
+    wings.clear();
+    if (tier >= 2 && !hostileToPlayer) {
+      wings
+        .poly([-2, -4, -12, -11, -7, -2])
+        .fill({ color: bodyColor })
+        .stroke({ width: 0.8, color: COLORS.armorTrim });
+      wings
+        .poly([-2, 4, -12, 11, -7, 2])
+        .fill({ color: bodyColor })
+        .stroke({ width: 0.8, color: COLORS.armorTrim });
+      wings.visible = true;
+    } else {
+      wings.visible = false;
+    }
+
+    machCones.clear();
+    if (tier >= 3 && !hostileToPlayer) {
+      machCones
+        .moveTo(18, 0).lineTo(2, -12)
+        .moveTo(18, 0).lineTo(2, 12)
+        .stroke({ width: 1.6, color: COLORS.playerArmor, alpha: 0.85 });
+      machCones.visible = true;
+    } else {
+      machCones.visible = false;
+    }
+
+    bodyRoot.scale.set(hostileToPlayer ? 1.15 : cfg.scale);
+  }
+
+  setAppearance(1, false);
+
+  function renderTrail(points, tier, hostileToPlayer) {
+    trailGfx.clear();
+    const count = points.length;
+    if (count < 2) return;
+
+    const cfg = TIER_CONFIG[tier] || TIER_CONFIG[1];
+    const trailCol = hostileToPlayer ? COLORS.hostileOrange : cfg.trailColor;
+    const maxHalfOuter = (hostileToPlayer ? 14 : cfg.ribbonWidth) * 0.5;
+    const maxHalfInner = (hostileToPlayer ? 6 : cfg.coreWidth) * 0.5;
+
+    const leftOuter = [];
+    const rightOuter = [];
+    const leftInner = [];
+    const rightInner = [];
+
+    for (let i = 0; i < count; i++) {
+      const p = points[i];
+      const prev = points[Math.max(0, i - 1)];
+      const next = points[Math.min(count - 1, i + 1)];
+      let tx = next.x - prev.x;
+      let ty = next.y - prev.y;
+      const len = Math.hypot(tx, ty) || 1;
+      tx /= len;
+      ty /= len;
+      const nx = -ty;
+      const ny = tx;
+
+      const t = i / (count - 1);
+      const wOuter = maxHalfOuter * t;
+      const wInner = maxHalfInner * t;
+
+      leftOuter.push(p.x + nx * wOuter, p.y + ny * wOuter);
+      rightOuter.unshift(p.x - nx * wOuter, p.y - ny * wOuter);
+
+      leftInner.push(p.x + nx * wInner, p.y + ny * wInner);
+      rightInner.unshift(p.x - nx * wInner, p.y - ny * wInner);
+    }
+
+    trailGfx
+      .poly(leftOuter.concat(rightOuter))
+      .fill({ color: trailCol, alpha: tier === 1 && !hostileToPlayer ? 0.52 : 0.72 });
+    trailGfx
+      .poly(leftInner.concat(rightInner))
+      .fill({ color: COLORS.bulletCore, alpha: 0.94 });
+  }
+
+  return {
+    trailGfx,
+    bodyRoot,
+    reticle,
+    spearhead,
+    wings,
+    machCones,
+    setAppearance,
+    renderTrail,
+  };
+}
+
+export function createSparkPool(parentContainer) {
+  const container = new PIXI.Container();
+  parentContainer.addChild(container);
+
+  const pool = [];
+  for (let i = 0; i < 72; i++) {
+    const g = new PIXI.Graphics();
+    g.poly([7, 0, 0, -1.6, -5, 0, 0, 1.6]).fill({ color: COLORS.bulletCore });
+    g.visible = false;
+    container.addChild(g);
+    pool.push({
+      gfx: g,
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      life: 0,
+      maxLife: 0.25,
+    });
+  }
+
+  function spawnBurst(x, y, nx, ny, count = 10, color = COLORS.bulletCore, spreadRad = 1.15) {
+    const baseAngle = Math.atan2(ny, nx);
+    let spawned = 0;
+    for (let i = 0; i < pool.length && spawned < count; i++) {
+      const s = pool[i];
+      if (!s.active) {
+        const spread = (Math.random() - 0.5) * spreadRad;
+        const angle = baseAngle + spread;
+        const speed = 150 + Math.random() * 280;
+        s.active = true;
+        s.x = x;
+        s.y = y;
+        s.vx = Math.cos(angle) * speed;
+        s.vy = Math.sin(angle) * speed;
+        s.maxLife = 0.16 + Math.random() * 0.16;
+        s.life = s.maxLife;
+        s.gfx.clear();
+        s.gfx.poly([7, 0, 0, -1.6, -5, 0, 0, 1.6]).fill({ color });
+        s.gfx.position.set(x, y);
+        s.gfx.rotation = angle;
+        s.gfx.scale.set(0.8 + Math.random() * 0.6);
+        s.gfx.alpha = 1;
+        s.gfx.visible = true;
+        spawned++;
+      }
+    }
+  }
+
+  function update(dt) {
+    const damping = Math.exp(-9.5 * dt);
+    for (let i = 0; i < pool.length; i++) {
+      const s = pool[i];
+      if (!s.active) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.active = false;
+        s.gfx.visible = false;
+        continue;
+      }
+      s.vx *= damping;
+      s.vy *= damping;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.gfx.position.set(s.x, s.y);
+      s.gfx.alpha = s.life / s.maxLife;
+    }
+  }
+
+  return {
+    spawnBurst,
+    update,
+  };
+}
+
+export function createDustPool(parentContainer) {
+  const container = new PIXI.Container();
+  parentContainer.addChild(container);
+
+  const pool = [];
+  for (let i = 0; i < 24; i++) {
+    const g = new PIXI.Graphics();
+    g.poly([0, -3.5, 3.5, 0, 0, 3.5, -3.5, 0]).fill({ color: COLORS.wallEdge, alpha: 0.45 });
+    g.visible = false;
+    container.addChild(g);
+    pool.push({
+      gfx: g,
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      life: 0,
+      maxLife: 0.25,
+    });
+  }
+
+  function spawn(x, y, vx, vy) {
+    const slot = pool.find((d) => !d.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.x = x + (Math.random() - 0.5) * 6;
+    slot.y = y + (Math.random() - 0.5) * 6;
+    slot.vx = vx * 0.15 + (Math.random() - 0.5) * 18;
+    slot.vy = vy * 0.15 + (Math.random() - 0.5) * 18;
+    slot.maxLife = 0.25;
+    slot.life = 0.25;
+    slot.gfx.position.set(slot.x, slot.y);
+    slot.gfx.scale.set(1);
+    slot.gfx.alpha = 0.45;
+    slot.gfx.visible = true;
+  }
+
+  function update(dt) {
+    for (let i = 0; i < pool.length; i++) {
+      const d = pool[i];
+      if (!d.active) continue;
+      d.life -= dt;
+      if (d.life <= 0) {
+        d.active = false;
+        d.gfx.visible = false;
+        continue;
+      }
+      const t = d.life / d.maxLife;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.gfx.position.set(d.x, d.y);
+      d.gfx.scale.set(t);
+      d.gfx.alpha = 0.45 * t;
+    }
+  }
+
+  return {
+    spawn,
+    update,
+  };
+}
+
+export function createAimLaser(parentContainer) {
+  const container = new PIXI.Container();
+  const beamGfx = new PIXI.Graphics();
+  const markerGfx = new PIXI.Graphics();
+
+  markerGfx
+    .poly([0, -6, 6, 0, 0, 6, -6, 0])
+    .stroke({ width: 1.5, color: COLORS.laserSight, alpha: 0.95 });
+
+  container.addChild(beamGfx);
+  container.addChild(markerGfx);
+  parentContainer.addChild(container);
+
+  function drawDashedLine(gfx, x0, y0, x1, y1, dashLen, gapLen, width, color, alphaStart, alphaEnd) {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const totalLen = Math.hypot(dx, dy);
+    if (totalLen < 1) return;
+    const ux = dx / totalLen;
+    const uy = dy / totalLen;
+
+    let dist = 0;
+    while (dist < totalLen) {
+      const segEnd = Math.min(dist + dashLen, totalLen);
+      const t = dist / totalLen;
+      const a = alphaStart + (alphaEnd - alphaStart) * t;
+      gfx
+        .moveTo(x0 + ux * dist, y0 + uy * dist)
+        .lineTo(x0 + ux * segEnd, y0 + uy * segEnd)
+        .stroke({ width, color, alpha: a });
+      dist += dashLen + gapLen;
+    }
+  }
+
+  function update(visible, rayResult, elapsed) {
+    container.visible = visible && !!rayResult;
+    if (!container.visible) return;
+
+    beamGfx.clear();
+
+    const { startX, startY, hitX, hitY, wallX, wallY, reflectX, reflectY } = rayResult;
+
+    beamGfx
+      .moveTo(startX, startY)
+      .lineTo(hitX, hitY)
+      .stroke({ width: 1.2, color: COLORS.laserPrimary, alpha: 0.35 });
+
+    drawDashedLine(beamGfx, startX, startY, hitX, hitY, 6, 10, 1.2, COLORS.laserPrimary, 0.25, 0.45);
+
+    markerGfx.position.set(wallX, wallY);
+    markerGfx.rotation = elapsed * 3.2;
+
+    const previewLen = 130;
+    const endX = hitX + reflectX * previewLen;
+    const endY = hitY + reflectY * previewLen;
+    drawDashedLine(beamGfx, hitX, hitY, endX, endY, 7, 5, 1.4, COLORS.laserSight, 0.85, 0.05);
+  }
+
+  return {
+    update,
+  };
+}
+
+/**
+ * Pooled Mutation FX & Secondary Projectile Layer (60 FPS capped pools)
+ */
+export function createMutationFxLayer(worldContainer) {
+  const layer = new PIXI.Container();
+  worldContainer.addChild(layer);
+
+  const wireGfx = new PIXI.Graphics();
+  const mineGfx = new PIXI.Graphics();
+  const boltGfx = new PIXI.Graphics();
+  const wellGfx = new PIXI.Graphics();
+  const ringGfx = new PIXI.Graphics();
+  const afterimageGfx = new PIXI.Graphics();
+  const phantomGfx = new PIXI.Graphics();
+  const shardGfx = new PIXI.Graphics();
+
+  layer.addChild(wellGfx);
+  layer.addChild(wireGfx);
+  layer.addChild(mineGfx);
+  layer.addChild(afterimageGfx);
+  layer.addChild(ringGfx);
+  layer.addChild(boltGfx);
+  layer.addChild(phantomGfx);
+  layer.addChild(shardGfx);
+
+  const wires = []; // max 4
+  const phantoms = []; // max 12
+  const shards = []; // max 18
+  const mines = []; // max 10
+  const bolts = [];
+  const rings = [];
+  const afterimages = [];
+  let wellState = { active: false, x: 0, y: 0 };
+
+  function spawnTetherWire(x1, y1, x2, y2) {
+    if (wires.length >= 4) wires.shift();
+    wires.push({ x1, y1, x2, y2, life: 2.5, maxLife: 2.5 });
+  }
+
+  function spawnPrismPhantom(x, y, angle, canShatter) {
+    if (phantoms.length >= 12) phantoms.shift();
+    const speed = 760;
+    phantoms.push({
+      isPrimary: false,
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      radius: 5,
+      bouncesLeft: 1,
+      canShatter,
+      life: 1.1,
+    });
+  }
+
+  function spawnGlassShard(x, y, angle) {
+    if (shards.length >= 18) shards.shift();
+    const speed = 640;
+    shards.push({
+      isPrimary: false,
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      radius: 4,
+      life: 0.42,
+      maxLife: 0.42,
+    });
+  }
+
+  function spawnPhantomMine(x, y) {
+    if (mines.length >= 10) mines.shift();
+    mines.push({ x, y, life: 1.35, maxLife: 1.35, radius: 32, blastRadius: 58 });
+  }
+
+  function spawnStaticBolt(x1, y1, x2, y2) {
+    const pts = [{ x: x1, y: y1 }];
+    const segs = 4;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (let i = 1; i < segs; i++) {
+      const t = i / segs;
+      const jitter = (Math.random() - 0.5) * 18;
+      pts.push({ x: x1 + dx * t + nx * jitter, y: y1 + dy * t + ny * jitter });
+    }
+    pts.push({ x: x2, y: y2 });
+    bolts.push({ pts, life: 0.14, maxLife: 0.14 });
+  }
+
+  function spawnShockRing(x, y, maxR, color) {
+    rings.push({ x, y, maxR, color, life: 0.28, maxLife: 0.28 });
+  }
+
+  function spawnBlinkAfterimages(x1, y1, x2, y2) {
+    for (let i = 0; i < 3; i++) {
+      const t = i / 3;
+      afterimages.push({
+        x: x1 + (x2 - x1) * t,
+        y: y1 + (y2 - y1) * t,
+        life: 0.26,
+        maxLife: 0.26,
+      });
+    }
+  }
+
+  function showGravityWell(x, y) {
+    wellState = { active: true, x, y };
+  }
+
+  function clearAll() {
+    wires.length = 0;
+    phantoms.length = 0;
+    shards.length = 0;
+    mines.length = 0;
+    bolts.length = 0;
+    rings.length = 0;
+    afterimages.length = 0;
+    wellState.active = false;
+    wireGfx.clear();
+    mineGfx.clear();
+    boltGfx.clear();
+    wellGfx.clear();
+    ringGfx.clear();
+    afterimageGfx.clear();
+    phantomGfx.clear();
+    shardGfx.clear();
+  }
+
+  function render(dt, elapsed) {
+    // Wires
+    wireGfx.clear();
+    for (let i = wires.length - 1; i >= 0; i--) {
+      const w = wires[i];
+      w.life -= dt;
+      if (w.life <= 0) {
+        wires.splice(i, 1);
+        continue;
+      }
+      const alpha = w.life < 0.35 ? w.life / 0.35 : 1;
+      wireGfx.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width: 4.5, color: 0x38BDF8, alpha: 0.55 * alpha });
+      wireGfx.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width: 1.6, color: 0xF4F4F0, alpha: 0.95 * alpha });
+      wireGfx.poly([w.x1, w.y1 - 4, w.x1 + 4, w.y1, w.x1, w.y1 + 4, w.x1 - 4, w.y1]).fill({ color: 0x38BDF8, alpha });
+      wireGfx.poly([w.x2, w.y2 - 4, w.x2 + 4, w.y2, w.x2, w.y2 + 4, w.x2 - 4, w.y2]).fill({ color: 0x38BDF8, alpha });
+    }
+
+    // Mines
+    mineGfx.clear();
+    for (let i = 0; i < mines.length; i++) {
+      const m = mines[i];
+      const pulse = 1 + Math.sin(elapsed * 16 + i) * 0.2;
+      const r = 6 * pulse;
+      mineGfx
+        .poly([m.x, m.y - r, m.x + r, m.y, m.x, m.y + r, m.x - r, m.y])
+        .fill({ color: 0xFB7185, alpha: 0.85 })
+        .stroke({ width: 1.2, color: 0xF4F4F0, alpha: 0.9 });
+    }
+
+    // Phantoms
+    phantomGfx.clear();
+    for (let i = 0; i < phantoms.length; i++) {
+      const p = phantoms[i];
+      const ang = Math.atan2(p.vy, p.vx);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const px = -sin;
+      const py = cos;
+      phantomGfx
+        .poly([
+          p.x + cos * 9, p.y + sin * 9,
+          p.x - cos * 4 + px * 4, p.y - sin * 4 + py * 4,
+          p.x - cos * 7, p.y - sin * 7,
+          p.x - cos * 4 - px * 4, p.y - sin * 4 - py * 4,
+        ])
+        .fill({ color: 0xA78BFA, alpha: 0.82 })
+        .stroke({ width: 1, color: 0xF4F4F0, alpha: 0.9 });
+    }
+
+    // Glass Shards
+    shardGfx.clear();
+    for (let i = 0; i < shards.length; i++) {
+      const s = shards[i];
+      const ang = Math.atan2(s.vy, s.vx);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const px = -sin;
+      const py = cos;
+      const alpha = s.life / s.maxLife;
+      shardGfx
+        .poly([
+          s.x + cos * 8, s.y + sin * 8,
+          s.x - cos * 3 + px * 2.5, s.y - sin * 3 + py * 2.5,
+          s.x - cos * 3 - px * 2.5, s.y - sin * 3 - py * 2.5,
+        ])
+        .fill({ color: 0xE2E8F0, alpha });
+    }
+
+    // Static Arc Bolts
+    boltGfx.clear();
+    for (let i = bolts.length - 1; i >= 0; i--) {
+      const b = bolts[i];
+      b.life -= dt;
+      if (b.life <= 0) {
+        bolts.splice(i, 1);
+        continue;
+      }
+      const alpha = b.life / b.maxLife;
+      boltGfx.moveTo(b.pts[0].x, b.pts[0].y);
+      for (let j = 1; j < b.pts.length; j++) {
+        boltGfx.lineTo(b.pts[j].x, b.pts[j].y);
+      }
+      boltGfx.stroke({ width: 2.2, color: 0xFACC15, alpha });
+    }
+
+    // Shock Rings
+    ringGfx.clear();
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i];
+      r.life -= dt;
+      if (r.life <= 0) {
+        rings.splice(i, 1);
+        continue;
+      }
+      const p = 1 - r.life / r.maxLife;
+      ringGfx
+        .circle(r.x, r.y, 16 + p * (r.maxR - 16))
+        .stroke({ width: 2.5 * (1 - p) + 0.5, color: r.color, alpha: 1 - p });
+    }
+
+    // Blink Afterimages
+    afterimageGfx.clear();
+    for (let i = afterimages.length - 1; i >= 0; i--) {
+      const a = afterimages[i];
+      a.life -= dt;
+      if (a.life <= 0) {
+        afterimages.splice(i, 1);
+        continue;
+      }
+      const alpha = (a.life / a.maxLife) * 0.65;
+      afterimageGfx
+        .poly([a.x, a.y - 13, a.x + 13, a.y, a.x, a.y + 13, a.x - 13, a.y])
+        .stroke({ width: 1.8, color: 0x2DD4BF, alpha });
+    }
+
+    // Gravity Well Ring
+    wellGfx.clear();
+    if (wellState.active) {
+      const phase = (elapsed * 2.4) % 1;
+      const r = 140 * (1 - phase * 0.65);
+      wellGfx
+        .circle(wellState.x, wellState.y, 140)
+        .stroke({ width: 1, color: 0x818CF8, alpha: 0.28 });
+      wellGfx
+        .circle(wellState.x, wellState.y, r)
+        .stroke({ width: 1.5, color: 0x818CF8, alpha: 0.5 * phase });
+      wellState.active = false;
+    }
+  }
+
+  function drawDebugHitboxes(hitboxGfx) {
+    for (const w of wires) {
+      hitboxGfx.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width: 2, color: 0x38BDF8, alpha: 0.85 });
+    }
+    for (const m of mines) {
+      hitboxGfx.circle(m.x, m.y, m.radius).stroke({ width: 1, color: 0xFB7185, alpha: 0.7 });
+      hitboxGfx.circle(m.x, m.y, m.blastRadius).stroke({ width: 1, color: 0xFB7185, alpha: 0.35 });
+    }
+  }
+
+  return {
+    wires,
+    phantoms,
+    shards,
+    mines,
+    spawnTetherWire,
+    spawnPrismPhantom,
+    spawnGlassShard,
+    spawnPhantomMine,
+    spawnStaticBolt,
+    spawnShockRing,
+    spawnBlinkAfterimages,
+    showGravityWell,
+    clearAll,
+    render,
+    drawDebugHitboxes,
+  };
+}
+
+export function createJoystickVisual(parentContainer) {
+  const container = new PIXI.Container();
+  const baseRing = new PIXI.Graphics();
+  baseRing
+    .circle(0, 0, INPUT_CONFIG.joystickMaxRadius)
+    .fill({ color: COLORS.floorBase, alpha: 0.35 })
+    .stroke({ width: 1.5, color: COLORS.wallEdge, alpha: 0.28 });
+
+  const deadRing = new PIXI.Graphics();
+  deadRing
+    .circle(0, 0, INPUT_CONFIG.joystickDeadzone)
+    .stroke({ width: 1, color: COLORS.wallEdge, alpha: 0.16 });
+
+  const nub = new PIXI.Graphics();
+  nub
+    .circle(0, 0, 14)
+    .fill({ color: COLORS.wallEdge, alpha: 0.32 })
+    .stroke({ width: 1.5, color: COLORS.wallEdge, alpha: 0.75 });
+
+  container.addChild(baseRing);
+  container.addChild(deadRing);
+  container.addChild(nub);
+  container.alpha = 0;
+  container.visible = false;
+  parentContainer.addChild(container);
+
+  function update(active, originX, originY, dx, dy, dt) {
+    if (active) {
+      container.visible = true;
+      container.alpha = Math.min(1, container.alpha + dt * 16);
+      container.position.set(originX, originY);
+      nub.position.set(dx, dy);
+    } else if (container.visible) {
+      container.alpha = Math.max(0, container.alpha - dt * 12);
+      if (container.alpha <= 0.01) {
+        container.visible = false;
+      }
+    }
+  }
+
+  return {
+    update,
+  };
+}

@@ -1,0 +1,604 @@
+import {
+  ARENA_WIDTH,
+  ARENA_HEIGHT,
+  PLAYER_CONFIG,
+  PARRY_CONFIG,
+  BULLET_CONFIG,
+  TIER_CONFIG,
+  COLORS,
+} from './config.js';
+import { resolveCircleArenaSegments } from './physics.js';
+
+export function createPlayer(rig, dustPool) {
+  const cloakNodes = [];
+  const startX = ARENA_WIDTH * 0.5;
+  const startY = ARENA_HEIGHT * 0.78;
+  for (let i = 0; i < PLAYER_CONFIG.cloakNodes; i++) {
+    cloakNodes.push({ x: startX, y: startY + i * PLAYER_CONFIG.cloakSpacing });
+  }
+
+  const player = {
+    x: startX,
+    y: startY,
+    vx: 0,
+    vy: 0,
+    radius: PLAYER_CONFIG.radius,
+    aimAngle: -Math.PI / 2,
+    facingAngle: -Math.PI / 2,
+    hp: PLAYER_CONFIG.maxHp,
+    maxHp: PLAYER_CONFIG.maxHp,
+    invulnTimer: 0,
+    godMode: false,
+    alive: true,
+    isLoaded: true,
+    parryScale: 1.0,
+    moveSpeedMult: 1.0,
+    recoilOffset: 0,
+    muzzleFlashAlpha: 0,
+    bladeMorph: 0,
+    haloLagX: 0,
+    haloLagY: 0,
+    dustTimer: 0,
+    parryActiveTimer: 0,
+    parryCooldownTimer: 0,
+    parryAlreadyHit: false,
+    parryChain: 0,
+    bestParryChain: 0,
+    slashTimer: 0,
+    slashAngle: -Math.PI / 2,
+    swingDir: 1,
+    slashHitFlash: false,
+    lungeScaleX: 1,
+    lungeScaleY: 1,
+    parryRingPulse: 1,
+    rig,
+  };
+
+  function getMuzzlePosition() {
+    const dist = PLAYER_CONFIG.muzzleOffset - player.recoilOffset;
+    return {
+      x: player.x + Math.cos(player.aimAngle) * dist,
+      y: player.y + Math.sin(player.aimAngle) * dist,
+    };
+  }
+
+  function triggerFireRecoil() {
+    player.isLoaded = false;
+    player.recoilOffset = PLAYER_CONFIG.recoilKick;
+    player.muzzleFlashAlpha = 1.0;
+  }
+
+  function reloadForRoom() {
+    player.isLoaded = true;
+    player.bladeMorph = 0;
+    player.parryActiveTimer = 0;
+    player.parryCooldownTimer = 0;
+    player.slashTimer = 0;
+  }
+
+  function resetRun() {
+    player.x = startX;
+    player.y = startY;
+    player.vx = 0;
+    player.vy = 0;
+    player.hp = PLAYER_CONFIG.maxHp;
+    player.maxHp = PLAYER_CONFIG.maxHp;
+    player.parryScale = 1.0;
+    player.moveSpeedMult = 1.0;
+    player.invulnTimer = 0;
+    player.alive = true;
+    player.isLoaded = true;
+    player.bladeMorph = 0;
+    player.parryActiveTimer = 0;
+    player.parryCooldownTimer = 0;
+    player.parryAlreadyHit = false;
+    player.parryChain = 0;
+    player.bestParryChain = 0;
+    player.slashTimer = 0;
+    player.recoilOffset = 0;
+    player.muzzleFlashAlpha = 0;
+    player.aimAngle = -Math.PI / 2;
+    player.facingAngle = -Math.PI / 2;
+    rig.root.visible = true;
+    rig.root.alpha = 1;
+    rig.cloakGfx.visible = true;
+    for (let i = 0; i < PLAYER_CONFIG.cloakNodes; i++) {
+      cloakNodes[i].x = startX;
+      cloakNodes[i].y = startY + i * PLAYER_CONFIG.cloakSpacing;
+    }
+  }
+
+  function takeDamage() {
+    if (!player.alive || player.invulnTimer > 0 || player.godMode) return false;
+    player.hp = Math.max(0, player.hp - 1);
+    player.invulnTimer = PLAYER_CONFIG.invulnDuration;
+    if (player.hp <= 0) {
+      player.alive = false;
+      rig.root.visible = false;
+      rig.cloakGfx.visible = false;
+      rig.tetherGfx.clear();
+      rig.slashGfx.clear();
+    }
+    return true;
+  }
+
+  function startParrySlash(angle) {
+    if (player.parryCooldownTimer > 0) return false;
+    player.parryActiveTimer = PARRY_CONFIG.activeWindow;
+    player.parryAlreadyHit = false;
+    player.slashTimer = PARRY_CONFIG.slashDuration;
+    player.slashAngle = angle;
+    player.swingDir *= -1;
+    player.slashHitFlash = false;
+    player.lungeScaleX = 1.24;
+    player.lungeScaleY = 0.78;
+    return true;
+  }
+
+  function onParrySuccess(redirectAngle) {
+    player.parryAlreadyHit = true;
+    player.parryActiveTimer = 0;
+    player.parryCooldownTimer = 0;
+    player.parryChain += 1;
+    if (player.parryChain > player.bestParryChain) {
+      player.bestParryChain = player.parryChain;
+    }
+    player.slashHitFlash = true;
+    player.slashAngle = redirectAngle;
+    player.parryRingPulse = 1.24;
+  }
+
+  function onParryWhiff() {
+    player.parryCooldownTimer = PARRY_CONFIG.whiffCooldown;
+  }
+
+  function updateCloak(dt) {
+    const rearAngle = player.facingAngle + Math.PI;
+    cloakNodes[0].x = player.x + Math.cos(rearAngle) * 10;
+    cloakNodes[0].y = player.y + Math.sin(rearAngle) * 10;
+
+    for (let i = 1; i < cloakNodes.length; i++) {
+      const prev = cloakNodes[i - 1];
+      const curr = cloakNodes[i];
+      curr.x += (Math.cos(rearAngle) * 28 - player.vx * 0.08) * dt;
+      curr.y += (Math.sin(rearAngle) * 28 - player.vy * 0.08) * dt;
+
+      const dx = curr.x - prev.x;
+      const dy = curr.y - prev.y;
+      const dist = Math.hypot(dx, dy) || 0.001;
+      curr.x = prev.x + (dx / dist) * PLAYER_CONFIG.cloakSpacing;
+      curr.y = prev.y + (dy / dist) * PLAYER_CONFIG.cloakSpacing;
+    }
+  }
+
+  function update(input, bulletState, allSegments, dt, elapsed, dangerWarning, onWhiffCallback) {
+    if (!player.alive) return;
+
+    if (player.invulnTimer > 0) {
+      player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+      rig.root.alpha = Math.floor(player.invulnTimer * 18) % 2 === 0 ? 0.35 : 1.0;
+    } else {
+      rig.root.alpha = 1.0;
+    }
+
+    if (player.parryActiveTimer > 0) {
+      player.parryActiveTimer = Math.max(0, player.parryActiveTimer - dt);
+      if (player.parryActiveTimer === 0 && !player.parryAlreadyHit) {
+        onParryWhiff();
+        onWhiffCallback?.();
+      }
+    }
+    if (player.parryCooldownTimer > 0) {
+      player.parryCooldownTimer = Math.max(0, player.parryCooldownTimer - dt);
+    }
+    if (player.slashTimer > 0) {
+      player.slashTimer = Math.max(0, player.slashTimer - dt);
+    }
+
+    const targetVx = input.moveX * PLAYER_CONFIG.speed * player.moveSpeedMult;
+    const targetVy = input.moveY * PLAYER_CONFIG.speed * player.moveSpeedMult;
+    const blend = 1 - Math.exp(-PLAYER_CONFIG.accel * dt);
+    player.vx += (targetVx - player.vx) * blend;
+    player.vy += (targetVy - player.vy) * blend;
+
+    if (Math.abs(input.moveX) < 0.01 && Math.hypot(player.vx, player.vy) < 4) {
+      player.vx = 0;
+      player.vy = 0;
+    }
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+    resolveCircleArenaSegments(player, allSegments);
+
+    player.aimAngle = input.aimAngle;
+    const angleDiff = Math.atan2(
+      Math.sin(player.aimAngle - player.facingAngle),
+      Math.cos(player.aimAngle - player.facingAngle)
+    );
+    player.facingAngle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), PLAYER_CONFIG.aimTurnRate * dt);
+
+    const speed = Math.hypot(player.vx, player.vy);
+    if (speed > 130 && dustPool) {
+      player.dustTimer += dt;
+      if (player.dustTimer >= PLAYER_CONFIG.dustInterval) {
+        player.dustTimer = 0;
+        dustPool.spawn(player.x, player.y + 6, -player.vx, -player.vy);
+      }
+    } else {
+      player.dustTimer = 0;
+    }
+
+    const targetMorph = player.isLoaded ? 0 : 1;
+    const morphStep = dt / 0.14;
+    if (player.bladeMorph < targetMorph) {
+      player.bladeMorph = Math.min(1, player.bladeMorph + morphStep);
+    } else if (player.bladeMorph > targetMorph) {
+      player.bladeMorph = Math.max(0, player.bladeMorph - morphStep);
+    }
+
+    if (player.recoilOffset > 0.01) {
+      player.recoilOffset *= Math.exp(-PLAYER_CONFIG.recoilReturnSpeed * dt);
+    } else {
+      player.recoilOffset = 0;
+    }
+    if (player.muzzleFlashAlpha > 0) {
+      player.muzzleFlashAlpha = Math.max(0, player.muzzleFlashAlpha - dt * 16);
+    }
+
+    const lungeBlend = 1 - Math.exp(-20 * dt);
+    player.lungeScaleX += (1 - player.lungeScaleX) * lungeBlend;
+    player.lungeScaleY += (1 - player.lungeScaleY) * lungeBlend;
+    player.parryRingPulse += (1 - player.parryRingPulse) * (1 - Math.exp(-14 * dt));
+
+    const slashProgress = player.slashTimer > 0 ? 1 - player.slashTimer / PARRY_CONFIG.slashDuration : 0;
+    const lungeOffset = player.slashTimer > 0 ? Math.sin(slashProgress * Math.PI) * PARRY_CONFIG.slashLunge : 0;
+    const visX = player.x + Math.cos(player.slashAngle) * lungeOffset;
+    const visY = player.y + Math.sin(player.slashAngle) * lungeOffset;
+
+    rig.root.position.set(visX, visY);
+
+    rig.drawRings(dangerWarning, player.parryRingPulse, player.parryScale);
+    rig.parryRing.rotation = elapsed * 0.35;
+
+    const speedRatio = Math.min(1, speed / PLAYER_CONFIG.speed);
+    const velOffsetX = speed > 5 ? (player.vx / PLAYER_CONFIG.speed) * 2.5 : 0;
+    const velOffsetY = speed > 5 ? (player.vy / PLAYER_CONFIG.speed) * 2.5 : 0;
+
+    const rightX = -Math.sin(player.facingAngle);
+    const rightY = Math.cos(player.facingAngle);
+    const strafeNorm = (player.vx * rightX + player.vy * rightY) / PLAYER_CONFIG.speed;
+    const bankRoll = Math.max(-0.08, Math.min(0.08, strafeNorm * 0.08));
+
+    rig.upperBody.position.set(velOffsetX, velOffsetY);
+    rig.upperBody.rotation = player.facingAngle + bankRoll;
+    rig.upperBody.scale.set(
+      player.lungeScaleX * (1 - player.recoilOffset * 0.015),
+      player.lungeScaleY * (1 - speedRatio * 0.02)
+    );
+
+    const targetLagX = Math.max(-4, Math.min(4, -player.vx * 0.014));
+    const targetLagY = Math.max(-4, Math.min(4, -player.vy * 0.014));
+    const haloBlend = 1 - Math.exp(-14 * dt);
+    player.haloLagX += (targetLagX - player.haloLagX) * haloBlend;
+    player.haloLagY += (targetLagY - player.haloLagY) * haloBlend;
+
+    const cosF = Math.cos(-player.facingAngle);
+    const sinF = Math.sin(-player.facingAngle);
+    const localLagX = player.haloLagX * cosF - player.haloLagY * sinF;
+    const localLagY = player.haloLagX * sinF + player.haloLagY * cosF;
+    rig.crownHalo.position.set(localLagX, localLagY);
+
+    const yankHeld = input.yankHeld && !player.isLoaded;
+    const pulse = Math.sin(elapsed * 4.2) * 1.2;
+    const angles = [Math.PI - 0.55, Math.PI, Math.PI + 0.55];
+    for (let i = 0; i < rig.chevrons.length; i++) {
+      const a = yankHeld ? angles[i] + elapsed * 7.5 : angles[i];
+      const dist = (yankHeld ? 20 : 17) + pulse;
+      const chev = rig.chevrons[i];
+      chev.position.set(Math.cos(a) * dist, Math.sin(a) * dist);
+      chev.rotation = a + Math.PI;
+    }
+
+    const tierColor = bulletState.active
+      ? bulletState.hostileToPlayer
+        ? COLORS.hostileOrange
+        : TIER_CONFIG[bulletState.tier].color
+      : TIER_CONFIG[1].color;
+    const distToBullet = bulletState.active
+      ? Math.hypot(bulletState.x - player.x, bulletState.y - player.y)
+      : Infinity;
+    const parryReady = !player.isLoaded && bulletState.active && !bulletState.capturedBy &&
+      distToBullet <= PARRY_CONFIG.catchRadius * player.parryScale;
+
+    rig.updateWeaponMorph(
+      player.bladeMorph,
+      player.recoilOffset,
+      player.muzzleFlashAlpha,
+      parryReady,
+      slashProgress,
+      player.swingDir,
+      tierColor,
+      elapsed
+    );
+
+    updateCloak(dt);
+    rig.renderCloak(cloakNodes, PLAYER_CONFIG.cloakWidths, tierColor);
+    rig.renderTether(
+      yankHeld && bulletState.active && !bulletState.capturedBy,
+      visX,
+      visY,
+      bulletState.x,
+      bulletState.y,
+      elapsed,
+      tierColor
+    );
+    rig.renderSlash(
+      player.slashTimer > 0,
+      visX,
+      visY,
+      player.slashAngle,
+      slashProgress,
+      player.swingDir,
+      player.slashHitFlash,
+      tierColor
+    );
+  }
+
+  return {
+    state: player,
+    getMuzzlePosition,
+    triggerFireRecoil,
+    reloadForRoom,
+    resetRun,
+    takeDamage,
+    startParrySlash,
+    onParrySuccess,
+    update,
+  };
+}
+
+export function createBullet(rig, sparkPool) {
+  const bullet = {
+    isPrimary: true,
+    active: false,
+    tier: 1,
+    snowballStacks: 0,
+    radiusScale: 1.0,
+    wasParriedThisFlight: false,
+    hostileToPlayer: false,
+    hostileBounces: 0,
+    capturedBy: null,
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    radius: BULLET_CONFIG.radius,
+    speed: TIER_CONFIG[1].speed,
+    bounces: 0,
+    parryGraceTimer: 0,
+    squashTimer: 0,
+    emberTimer: 0,
+    trail: [],
+    sampleTrailPoint() {
+      const last = bullet.trail[bullet.trail.length - 1];
+      if (!last || Math.hypot(bullet.x - last.x, bullet.y - last.y) >= 3.5) {
+        bullet.trail.push({ x: bullet.x, y: bullet.y });
+        if (bullet.trail.length > BULLET_CONFIG.trailLength) {
+          bullet.trail.shift();
+        }
+      }
+    },
+  };
+
+  rig.bodyRoot.visible = false;
+  rig.trailGfx.visible = false;
+
+  function applyScale() {
+    const baseScale = bullet.hostileToPlayer ? 1.15 : TIER_CONFIG[bullet.tier].scale;
+    rig.bodyRoot.scale.set(baseScale * bullet.radiusScale);
+    bullet.radius = BULLET_CONFIG.radius * bullet.radiusScale;
+  }
+
+  function resetRoomModifiers() {
+    bullet.snowballStacks = 0;
+    bullet.radiusScale = 1.0;
+    bullet.radius = BULLET_CONFIG.radius;
+    applyScale();
+    if (!bullet.active) {
+      rig.trailGfx.clear();
+    }
+  }
+
+  function addSnowballStack() {
+    bullet.snowballStacks += 1;
+    bullet.radiusScale = Math.min(2.4, bullet.radiusScale * 1.18);
+    applyScale();
+  }
+
+  function upgradeTier(newTier) {
+    bullet.tier = Math.max(1, Math.min(3, newTier));
+    bullet.speed = TIER_CONFIG[bullet.tier].speed;
+    const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
+    bullet.vx = (bullet.vx / vLen) * bullet.speed;
+    bullet.vy = (bullet.vy / vLen) * bullet.speed;
+    rig.setAppearance(bullet.tier, bullet.hostileToPlayer);
+    applyScale();
+  }
+
+  function fire(x, y, angle) {
+    bullet.active = true;
+    bullet.tier = 1;
+    bullet.wasParriedThisFlight = false;
+    bullet.hostileToPlayer = false;
+    bullet.hostileBounces = 0;
+    bullet.capturedBy = null;
+    bullet.speed = TIER_CONFIG[1].speed;
+    bullet.x = x;
+    bullet.y = y;
+    bullet.vx = Math.cos(angle) * bullet.speed;
+    bullet.vy = Math.sin(angle) * bullet.speed;
+    bullet.bounces = 0;
+    bullet.parryGraceTimer = 0;
+    bullet.squashTimer = 0;
+    bullet.emberTimer = 0;
+    bullet.trail = [{ x, y }, { x, y }];
+    rig.setAppearance(1, false);
+    applyScale();
+    rig.bodyRoot.visible = true;
+    rig.trailGfx.visible = true;
+  }
+
+  function redirectOnParry(angle, newTier, overrideSpeed = null) {
+    bullet.wasParriedThisFlight = true;
+    bullet.hostileToPlayer = false;
+    bullet.hostileBounces = 0;
+    bullet.capturedBy = null;
+    bullet.tier = Math.max(1, Math.min(3, newTier));
+    bullet.speed = overrideSpeed ?? TIER_CONFIG[bullet.tier].speed;
+    bullet.vx = Math.cos(angle) * bullet.speed;
+    bullet.vy = Math.sin(angle) * bullet.speed;
+    bullet.parryGraceTimer = PARRY_CONFIG.graceTimer;
+    bullet.trail = [{ x: bullet.x, y: bullet.y }, { x: bullet.x, y: bullet.y }];
+    rig.setAppearance(bullet.tier, false);
+    applyScale();
+  }
+
+  function redirectHostile(angle, speed) {
+    bullet.hostileToPlayer = true;
+    bullet.hostileBounces = 0;
+    bullet.capturedBy = null;
+    bullet.speed = speed;
+    bullet.vx = Math.cos(angle) * bullet.speed;
+    bullet.vy = Math.sin(angle) * bullet.speed;
+    bullet.trail = [{ x: bullet.x, y: bullet.y }, { x: bullet.x, y: bullet.y }];
+    rig.setAppearance(bullet.tier, true);
+    applyScale();
+  }
+
+  function captureByVex(vex) {
+    bullet.capturedBy = vex;
+    bullet.x = vex.x;
+    bullet.y = vex.y;
+    bullet.vx = 0;
+    bullet.vy = 0;
+    bullet.trail = [{ x: vex.x, y: vex.y }, { x: vex.x, y: vex.y }];
+  }
+
+  function releaseFromVex(angle) {
+    bullet.capturedBy = null;
+    bullet.hostileToPlayer = true;
+    bullet.hostileBounces = 0;
+    bullet.speed = BULLET_CONFIG.hostileSpeed;
+    bullet.vx = Math.cos(angle) * bullet.speed;
+    bullet.vy = Math.sin(angle) * bullet.speed;
+    bullet.trail = [{ x: bullet.x, y: bullet.y }, { x: bullet.x, y: bullet.y }];
+    rig.setAppearance(bullet.tier, true);
+    applyScale();
+  }
+
+  function coolHostileToSafe() {
+    bullet.hostileToPlayer = false;
+    bullet.hostileBounces = 0;
+    bullet.tier = 1;
+    bullet.speed = TIER_CONFIG[1].speed;
+    const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
+    bullet.vx = (bullet.vx / vLen) * bullet.speed;
+    bullet.vy = (bullet.vy / vLen) * bullet.speed;
+    rig.setAppearance(1, false);
+    applyScale();
+  }
+
+  function triggerBounceSquash() {
+    bullet.squashTimer = BULLET_CONFIG.bounceSquashDuration;
+  }
+
+  function recall() {
+    bullet.active = false;
+    bullet.tier = 1;
+    bullet.wasParriedThisFlight = false;
+    bullet.hostileToPlayer = false;
+    bullet.hostileBounces = 0;
+    bullet.capturedBy = null;
+    bullet.trail = [];
+    resetRoomModifiers();
+    rig.bodyRoot.visible = false;
+    rig.trailGfx.visible = false;
+    rig.trailGfx.clear();
+  }
+
+  function updateVisuals(dt, elapsed) {
+    if (!bullet.active) return;
+
+    if (bullet.capturedBy) {
+      bullet.x = bullet.capturedBy.x;
+      bullet.y = bullet.capturedBy.y;
+      rig.bodyRoot.position.set(bullet.x, bullet.y);
+      rig.reticle.rotation = elapsed * 10;
+      rig.renderTrail([], bullet.tier, false);
+      return;
+    }
+
+    if (bullet.parryGraceTimer > 0) {
+      bullet.parryGraceTimer = Math.max(0, bullet.parryGraceTimer - dt);
+    }
+    if (bullet.squashTimer > 0) {
+      bullet.squashTimer = Math.max(0, bullet.squashTimer - dt);
+    }
+
+    if ((bullet.tier >= 2 || bullet.hostileToPlayer) && sparkPool) {
+      const interval = bullet.tier === 3 ? 0.022 : 0.035;
+      bullet.emberTimer += dt;
+      if (bullet.emberTimer >= interval) {
+        bullet.emberTimer = 0;
+        const backAngle = Math.atan2(-bullet.vy, -bullet.vx);
+        const col = bullet.hostileToPlayer ? COLORS.hostileOrange : TIER_CONFIG[bullet.tier].color;
+        sparkPool.spawnBurst(
+          bullet.x,
+          bullet.y,
+          Math.cos(backAngle),
+          Math.sin(backAngle),
+          bullet.tier === 3 ? 2 : 1,
+          col,
+          0.7
+        );
+      }
+    }
+
+    const angle = Math.atan2(bullet.vy, bullet.vx);
+    const vibX = bullet.tier === 3 && !bullet.hostileToPlayer ? (Math.random() - 0.5) * 3 : 0;
+    const vibY = bullet.tier === 3 && !bullet.hostileToPlayer ? (Math.random() - 0.5) * 3 : 0;
+
+    rig.bodyRoot.position.set(bullet.x + vibX, bullet.y + vibY);
+    rig.spearhead.rotation = angle;
+    rig.wings.rotation = angle;
+    rig.machCones.rotation = angle;
+    rig.reticle.rotation = -elapsed * (5.5 + bullet.tier * 1.5);
+
+    if (bullet.squashTimer > 0) {
+      rig.spearhead.scale.set(0.74, 1.28);
+    } else {
+      rig.spearhead.scale.set(1.12, 0.94);
+    }
+
+    if (bullet.trail.length > 0) {
+      bullet.trail[bullet.trail.length - 1] = { x: bullet.x, y: bullet.y };
+    }
+    rig.renderTrail(bullet.trail, bullet.tier, bullet.hostileToPlayer);
+  }
+
+  return {
+    state: bullet,
+    resetRoomModifiers,
+    addSnowballStack,
+    upgradeTier,
+    fire,
+    redirectOnParry,
+    redirectHostile,
+    captureByVex,
+    releaseFromVex,
+    coolHostileToSafe,
+    triggerBounceSquash,
+    recall,
+    updateVisuals,
+  };
+}

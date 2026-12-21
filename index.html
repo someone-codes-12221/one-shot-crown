@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#08090C" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>ONE-SHOT CROWN // v1.0.0</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E1015'/%3E%3Cpolygon points='4,24 6,10 12,16 16,6 20,16 26,10 28,24' fill='%23F5B841'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "pixi.js": "https://esm.sh/pixi.js@8",
+        "pixi-filters": "https://esm.sh/pixi-filters@6?external=pixi.js",
+        "gsap": "https://esm.sh/gsap@3",
+        "tone": "https://esm.sh/tone@15"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app-shell">
+    <!-- Desktop Left Sidebar -->
+    <aside class="sidebar sidebar-left" aria-label="Game Status">
+      <div class="panel-header">
+        <div class="brand-tag">MATTE TACTICAL // LAUNCH <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
+        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.0.0</span></h1>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-label">SCORE &amp; INTEGRITY</div>
+        <div class="metric-row">
+          <span class="metric-key">SCORE</span>
+          <span id="desktop-score" class="metric-val score-val">00000</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-key">MULTIPLIER</span>
+          <span id="desktop-mult" class="metric-val chain-val">1.00x</span>
+        </div>
+        <div id="desktop-hearts" class="hearts-row" aria-label="Player Hearts">
+          <span class="heart-diamond full"></span>
+          <span class="heart-diamond full"></span>
+          <span class="heart-diamond full"></span>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-label">SECTOR PROGRESS</div>
+        <div class="metric-row">
+          <span class="metric-key">ROOM <span id="desktop-daily-badge" class="daily-badge hidden">[DAILY]</span></span>
+          <span id="desktop-room" class="metric-val">01 / 10</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-key">HOSTILES</span>
+          <span id="desktop-enemies" class="metric-val">00</span>
+        </div>
+        <div id="desktop-pacing-tag" class="pacing-tag">NEXT DRAFT: R02</div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-label">CHAMBER &amp; ORDNANCE</div>
+        <div id="desktop-bullet-state" class="state-pill state-loaded">LOADED</div>
+        <div class="metric-row">
+          <span class="metric-key">PARRY CHAIN</span>
+          <span id="desktop-parry-chain" class="metric-val chain-val">x0</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-key">ORDNANCE</span>
+          <span id="desktop-tier-badge" class="tier-badge tier-1">TIER 1</span>
+        </div>
+        <div class="tier-bar-track" aria-hidden="true">
+          <div id="desktop-tier-fill" class="tier-bar-fill tier-1"></div>
+        </div>
+      </div>
+
+      <div class="panel-section mut-section">
+        <div class="section-label">ACTIVE MUTATIONS</div>
+        <div id="desktop-mutations" class="desktop-mut-list">
+          <div class="mut-empty">NONE ACQUIRED</div>
+        </div>
+      </div>
+
+      <div class="panel-footer">
+        <div class="arena-spec">ARENA 540×960 // v1.0.0</div>
+      </div>
+    </aside>
+
+    <!-- Center 9:16 Playfield Frame -->
+    <main id="stage-wrapper">
+      <div id="canvas-frame">
+        <!-- Mobile Translucent Top HUD -->
+        <header id="mobile-hud" class="hidden" aria-label="Mobile HUD">
+          <div class="mobile-hud-left">
+            <div id="mobile-hearts" class="hearts-row compact" aria-label="Player Hearts">
+              <span class="heart-diamond full"></span>
+              <span class="heart-diamond full"></span>
+              <span class="heart-diamond full"></span>
+            </div>
+            <span id="mobile-tier-badge" class="tier-badge tier-1">T1</span>
+            <span id="mobile-score" class="mobile-val score-val">0</span>
+          </div>
+          <div class="mobile-hud-center">
+            <span id="mobile-daily-badge" class="daily-badge hidden">D</span>
+            <span id="mobile-room" class="mobile-val">R01</span>
+            <span class="mobile-hud-sep">/</span>
+            <span id="mobile-enemies" class="mobile-val">E00</span>
+            <span class="mobile-hud-sep">/</span>
+            <span id="mobile-parry-chain" class="mobile-val chain-val">x0</span>
+          </div>
+          <div class="mobile-hud-actions">
+            <span id="mobile-pacing-tag" class="mobile-pacing-tag">D:R02</span>
+            <button id="mobile-pause-btn" class="hud-btn" type="button" aria-label="Pause Options">&#9881;</button>
+          </div>
+        </header>
+
+        <!-- Mobile Compact Mutation Strip -->
+        <div id="mobile-mutations" class="mobile-mut-strip" aria-label="Active Mutations"></div>
+
+        <!-- Flawless Room Toast -->
+        <div id="flawless-toast" class="flawless-toast hidden" aria-live="polite">FLAWLESS +500</div>
+
+        <!-- Boss HUD Bar (Room 10) -->
+        <div id="boss-hud" class="boss-hud hidden" aria-label="Boss Status">
+          <div class="boss-hud-top">
+            <span class="boss-hud-name">THE ARBITER</span>
+            <span id="boss-phase-tag" class="boss-phase-tag">PHASE I // DUEL</span>
+          </div>
+          <div class="boss-posture-track">
+            <div id="boss-posture-fill" class="boss-posture-fill"></div>
+          </div>
+        </div>
+
+        <!-- GSAP Boss Intro Cut-In -->
+        <div id="boss-intro-cutin" class="boss-intro-cutin hidden" aria-hidden="true">
+          <div id="boss-intro-eyebrow" class="boss-intro-eyebrow">ROOM 10 // CROWN GUARDIAN</div>
+          <div id="boss-intro-title" class="boss-intro-title">THE ARBITER</div>
+          <div id="boss-intro-line" class="boss-intro-line"></div>
+        </div>
+
+        <!-- Room Banner (GSAP Animated) -->
+        <div id="room-banner" class="room-banner" aria-live="polite">
+          <div id="room-banner-sub" class="banner-sub">SECTOR 01 // ENGAGE</div>
+          <div id="room-banner-title" class="banner-title">FIRST BLOOD</div>
+          <div id="room-banner-pacing" class="banner-pacing">NEXT DRAFT: R02</div>
+        </div>
+
+        <!-- Live Brutalist Title Screen -->
+        <div id="title-overlay" class="title-overlay" role="dialog" aria-label="Title Screen">
+          <div class="title-emblem">
+            <svg viewBox="0 0 64 44" width="56" height="38" fill="none">
+              <polygon points="8,36 12,12 24,22 32,6 40,22 52,12 56,36" fill="#F5B841" stroke="#F4F4F0" stroke-width="2"/>
+              <rect x="8" y="39" width="48" height="3" fill="#F4F4F0"/>
+            </svg>
+          </div>
+          <div class="title-version">MATTE ACTION ROGUELITE // v1.0.0</div>
+          <h2 class="title-logo">ONE-SHOT<br/>CROWN</h2>
+
+          <div class="title-actions">
+            <button id="title-play-btn" class="title-btn-primary" type="button">PLAY</button>
+            <button id="title-daily-btn" class="title-btn-daily" type="button">
+              <span>DAILY RUN</span>
+              <span id="title-daily-meta" class="daily-meta">2026-12-21 · BEST 0</span>
+            </button>
+            <div class="title-util-row">
+              <button id="title-records-btn" class="title-btn-util" type="button">RECORDS</button>
+              <button id="title-options-btn" class="title-btn-util" type="button">OPTIONS &#9881;</button>
+            </div>
+          </div>
+
+          <div id="title-controls-hint" class="title-controls-hint">
+            WASD MOVE · HOLD SPACE AIM/FIRE · TAP SPACE PARRY · SHIFT YANK
+          </div>
+        </div>
+
+        <!-- Records Modal -->
+        <div id="records-overlay" class="end-overlay hidden" role="dialog" aria-label="Records">
+          <div class="overlay-card">
+            <div class="overlay-tag tag-gold">ARCHIVES // TELEMETRY</div>
+            <h2 class="overlay-title">ALL-TIME RECORDS</h2>
+            <div class="overlay-stats">
+              <div class="stat-row"><span>BEST SCORE</span><strong id="rec-score">0</strong></div>
+              <div class="stat-row"><span>BEST ROOM</span><strong id="rec-room">0</strong></div>
+              <div class="stat-row"><span>BEST PARRY CHAIN</span><strong id="rec-chain">x0</strong></div>
+              <div class="stat-row"><span>FASTEST ARBITER</span><strong id="rec-boss-time">--</strong></div>
+              <div class="stat-row"><span>TOTAL RUNS / CLEARS</span><strong id="rec-runs">0 / 0</strong></div>
+              <div class="stat-row"><span>DAILY BEST</span><strong id="rec-daily">0</strong></div>
+            </div>
+            <button id="records-close-btn" class="overlay-btn gold-btn" type="button">CLOSE</button>
+          </div>
+        </div>
+
+        <!-- 3-Card Mutation Draft Overlay -->
+        <div id="draft-overlay" class="draft-overlay hidden" role="dialog" aria-label="Mutation Draft">
+          <div class="draft-header">
+            <div id="draft-subtitle" class="draft-sub">ROOM 02 CLEARED</div>
+            <h2 id="draft-title" class="draft-title">INITIATION DRAFT</h2>
+            <div class="draft-hint">TAP CARD OR PRESS [1] [2] [3]</div>
+          </div>
+          <div id="draft-cards" class="draft-cards"></div>
+        </div>
+
+        <!-- Pause / Options Modal -->
+        <div id="pause-overlay" class="end-overlay hidden" role="dialog" aria-label="System Paused">
+          <div class="overlay-card pause-card">
+            <div class="overlay-tag tag-gold">SYSTEM // OPTIONS</div>
+            <h2 class="overlay-title">PAUSED</h2>
+            <div class="options-list">
+              <div class="option-row">
+                <div class="option-meta">
+                  <span class="option-name">RALLY LOCK-ON ASSIST</span>
+                  <span class="option-desc">Guides Room 10 parries toward Arbiter</span>
+                </div>
+                <button id="opt-rally-assist" class="opt-toggle is-on" type="button">ON</button>
+              </div>
+              <div class="option-row">
+                <div class="option-meta">
+                  <span class="option-name">AUDIO SYNTH</span>
+                  <span class="option-desc">Procedural Tone.js sound effects</span>
+                </div>
+                <button id="opt-audio" class="opt-toggle is-on" type="button">ON</button>
+              </div>
+              <div class="option-row">
+                <div class="option-meta">
+                  <span class="option-name">HAPTICS</span>
+                  <span class="option-desc">Capacitor / mobile vibration pulses</span>
+                </div>
+                <button id="opt-haptics" class="opt-toggle is-on" type="button">ON</button>
+              </div>
+            </div>
+            <div class="pause-actions">
+              <button id="pause-resume-btn" class="overlay-btn gold-btn" type="button">RESUME [ESC]</button>
+              <button id="pause-restart-btn" class="overlay-btn" type="button">RESTART RUN</button>
+              <button id="pause-title-btn" class="overlay-btn dark-btn" type="button">RETURN TO TITLE</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Game Over Overlay -->
+        <div id="gameover-overlay" class="end-overlay hidden" role="dialog" aria-label="Crown Shattered">
+          <div class="overlay-card">
+            <div class="overlay-tag tag-crimson">VESSEL DESTROYED</div>
+            <h2 class="overlay-title">CROWN SHATTERED</h2>
+            <div class="overlay-stats">
+              <div class="stat-row"><span>FINAL SCORE</span><strong><span id="go-score">0</span> <span id="go-nb-score" class="new-best hidden">NEW BEST</span></strong></div>
+              <div class="stat-row"><span>ROOM REACHED</span><strong><span id="go-room">01</span> <span id="go-nb-room" class="new-best hidden">NEW BEST</span></strong></div>
+              <div class="stat-row"><span>BEST PARRY CHAIN</span><strong><span id="go-chain">x0</span> <span id="go-nb-chain" class="new-best hidden">NEW BEST</span></strong></div>
+              <div class="stat-row"><span>TOTAL KILLS</span><strong id="go-kills">00</strong></div>
+            </div>
+            <div class="pause-actions">
+              <button id="retry-btn" class="overlay-btn" type="button">RETRY RUN [R / SPACE]</button>
+              <button id="go-title-btn" class="overlay-btn dark-btn" type="button">RETURN TO TITLE</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Victory Overlay (CROWN CLAIMED) -->
+        <div id="victory-overlay" class="end-overlay hidden" role="dialog" aria-label="Crown Claimed">
+          <div class="overlay-card">
+            <div class="overlay-tag tag-gold">ARBITER SHATTERED // ACT I</div>
+            <h2 class="overlay-title">CROWN CLAIMED</h2>
+            <div class="overlay-stats">
+              <div class="stat-row"><span>SCORE</span><strong><span id="vic-score">0</span> <span id="vic-nb-score" class="new-best hidden">NEW BEST</span></strong></div>
+              <div class="stat-row"><span>CLEAR TIME</span><strong><span id="vic-time">0.0s</span> <span id="vic-nb-time" class="new-best hidden">NEW BEST</span></strong></div>
+              <div class="stat-row"><span>BEST PARRY CHAIN</span><strong><span id="vic-chain">x0</span> <span id="vic-nb-chain" class="new-best hidden">NEW BEST</span></strong></div>
+              <div class="stat-row"><span>TOTAL KILLS</span><strong id="vic-kills">00</strong></div>
+            </div>
+            <div class="pause-actions">
+              <button id="overdrive-btn" class="overlay-btn gold-btn" type="button">ENTER OVERDRIVE (LOOP 2)</button>
+              <button id="play-again-btn" class="overlay-btn" type="button">NEW RUN [R]</button>
+              <button id="vic-title-btn" class="overlay-btn dark-btn" type="button">RETURN TO TITLE</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Backtick (`) Debug Console Overlay -->
+        <div id="debug-console" class="debug-console hidden" role="dialog" aria-label="Debug Console">
+          <div class="debug-header">
+            <span>CROWN TERMINAL // v1.0.0</span>
+            <span class="debug-hint">TAB AUTOCOMPLETE · ESC CLOSE</span>
+          </div>
+          <div id="debug-log" class="debug-log"></div>
+          <div class="debug-input-row">
+            <span class="debug-prompt">&gt;</span>
+            <input id="debug-input" type="text" autocomplete="off" spellcheck="false" placeholder="type 'help'..." />
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Desktop Right Sidebar -->
+    <aside class="sidebar sidebar-right" aria-label="Controls and Telemetry">
+      <div class="panel-section">
+        <div class="section-row-head">
+          <div class="section-label">CONTROLS REFERENCE</div>
+          <div class="header-btns">
+            <button id="desktop-mute-btn" class="hud-btn" type="button" aria-label="Toggle Mute">SFX: ON</button>
+            <button id="desktop-pause-btn" class="hud-btn" type="button" aria-label="Pause Options">&#9881;</button>
+          </div>
+        </div>
+        <ul class="controls-list">
+          <li><kbd>WASD</kbd> / <kbd>ARROWS</kbd><span>Move / Steer Aim</span></li>
+          <li><kbd>HOLD SPACE</kbd><span>Aim Laser (Rel. Fire)</span></li>
+          <li><kbd>SPACE</kbd> / <kbd>LMB</kbd><span>Parry Slash</span></li>
+          <li><kbd>SHIFT</kbd> / <kbd>RMB</kbd><span>Magnetic Yank</span></li>
+          <li><kbd>ESC</kbd><span>Pause / Options</span></li>
+          <li><kbd>`</kbd><span>Debug Console</span></li>
+        </ul>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-label">ALL-TIME RECORDS</div>
+        <div class="metric-row">
+          <span class="metric-key">BEST SCORE</span>
+          <span id="sidebar-best-score" class="metric-val">0</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-key">BEST ROOM</span>
+          <span id="sidebar-best-room" class="metric-val">0</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-key">DAILY BEST</span>
+          <span id="sidebar-daily-best" class="metric-val chain-val">0</span>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-label">ENGINE TELEMETRY</div>
+        <div class="metric-row">
+          <span class="metric-key">INPUT MODE</span>
+          <span id="desktop-input-mode" class="metric-val">PC</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-key">FRAME RATE</span>
+          <span id="desktop-fps" class="metric-val">60 FPS</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-key">SUB-STEPS</span>
+          <span id="desktop-substeps" class="metric-val">0 / frame</span>
+        </div>
+      </div>
+
+      <div class="panel-footer">
+        <div class="arena-spec">6-HOOK ENGINE // v1.0.0</div>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
