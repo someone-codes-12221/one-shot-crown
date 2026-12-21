@@ -41,6 +41,8 @@ import {
   stepSecondaryProjectiles,
   castAimRay,
   applyMagneticYank,
+  applyHeavySnapGrapple,
+  checkArmoredRamEnemies,
   checkParryCatch,
   computeParryRedirectAngle,
   checkTier3SelfHit,
@@ -52,12 +54,15 @@ import {
 import { createPlayer, createBullet } from './entities.js';
 import { createFxManager } from './fx.js';
 import { createAudioEngine } from './audio.js';
+import { createMusicEngine } from './music.js';
 import { createHookBus } from './hooks.js';
 import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js';
 import { createDraftAndHudUI } from './ui.js';
 import { createDebugConsole } from './debugConsole.js';
 import { createRunRNG } from './rng.js';
 import { createRecordsManager } from './records.js';
+import { CROWNS, getCrownDef } from './crowns.js';
+import { DECREES, computeRunScoreMultiplier } from './decrees.js';
 
 const KILL_POINTS = { DART: 100, AEGIS: 180, LANCE: 180, VEX: 220 };
 
@@ -110,12 +115,15 @@ async function bootstrap() {
     worldContainer.addChild(playerRig.tetherGfx);
 
     const bulletRig = createBulletRig();
+    const bulletRig2 = createBulletRig();
     worldContainer.addChild(bulletRig.trailGfx);
+    worldContainer.addChild(bulletRig2.trailGfx);
 
     worldContainer.addChild(beamLayer);
     worldContainer.addChild(enemyLayer);
     worldContainer.addChild(playerRig.root);
     worldContainer.addChild(bulletRig.bodyRoot);
+    worldContainer.addChild(bulletRig2.bodyRoot);
     worldContainer.addChild(playerRig.slashGfx);
     const sparks = createSparkPool(worldContainer);
 
@@ -124,10 +132,12 @@ async function bootstrap() {
 
     const fx = createFxManager(worldContainer, overlayContainer);
     const audio = createAudioEngine();
+    const music = createMusicEngine();
     const joystickVisual = createJoystickVisual(overlayContainer);
 
     const player = createPlayer(playerRig, dustPool);
     const bullet = createBullet(bulletRig, sparks);
+    const bullet2 = createBullet(bulletRig2, sparks);
     const inputCtrl = createInputController(app.canvas);
 
     const hookBus = createHookBus();
@@ -204,22 +214,54 @@ async function bootstrap() {
     let lastUiEnemies = -1;
     let lastMutSignature = '';
 
+    let activeCrownId = 'iron';
+    let activeDecrees = [];
+    let runScoreMult = 1.0;
+
+    function getActiveBulletCtrls() {
+      return activeCrownId === 'twin' ? [bullet, bullet2] : [bullet];
+    }
+
+    function grantUnlocksWithToast(event) {
+      const granted = recordsMgr.checkAndGrantUnlocks(event);
+      if (granted.length > 0) {
+        ui.renderCrownAndDecreeControls();
+        ui.showUnlockToast(granted[0].label);
+        audio.playCardPick();
+      }
+    }
+
     const ui = createDraftAndHudUI({
       onAudioChange: (muted) => {
         audio.setMuted(muted);
         updateMuteButtons();
+      },
+      onMusicChange: (enabled) => {
+        music.setEnabled(enabled);
       },
       onHapticsChange: (enabled) => {
         fx.setHapticsEnabled(enabled);
       },
       onPauseChange: (paused) => {
         inputCtrl.setDisabled(paused || dbg.isOpen() || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE');
+        music.setMuffled(paused || gameState === 'DRAFT' || dbg.isOpen());
       },
-      onStartRun: (isDaily) => startNewRun(isDaily),
+      onStartRun: (isDaily) => {
+        music.unlock();
+        startNewRun(isDaily);
+      },
       onRestart: () => startNewRun(rng.isDaily()),
       onReturnToTitle: () => enterTitleState(),
       onEnterOverdrive: () => enterOverdriveLoop(),
     });
+
+    ui.bindUnlockManager(recordsMgr);
+    music.setEnabled(ui.settings.musicEnabled);
+    const unlockMusicOnce = () => {
+      music.unlock();
+    };
+    window.addEventListener('pointerdown', unlockMusicOnce, { once: true });
+    window.addEventListener('keydown', unlockMusicOnce, { once: true });
 
     audio.setMuted(ui.settings.audioMuted);
     fx.setHapticsEnabled(ui.settings.haptics);
@@ -251,6 +293,7 @@ async function bootstrap() {
 
     const dbg = createDebugConsole(overlayContainer, (isOpen) => {
       inputCtrl.setDisabled(isOpen || ui.isPauseOpen() || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE');
+      music.setMuffled(isOpen || ui.isPauseOpen() || gameState === 'DRAFT');
     });
 
     // Esc toggles Pause/Options ONLY when Debug Console is closed
@@ -278,12 +321,20 @@ async function bootstrap() {
       }
     }
     document.addEventListener('visibilitychange', () => {
+      music.setTabHidden(document.hidden);
       if (document.hidden) handleAutoPause();
     });
-    window.addEventListener('blur', handleAutoPause);
+    window.addEventListener('blur', () => {
+      music.setTabHidden(true);
+      handleAutoPause();
+    });
+    window.addEventListener('focus', () => {
+      music.setTabHidden(false);
+    });
 
     function getScoreMultiplier() {
-      return 1 + Math.min(player.state.parryChain, 12) * 0.25;
+      const chainMult = 1 + Math.min(player.state.parryChain, 12) * 0.25;
+      return chainMult * runScoreMult;
     }
 
     function addScore(points, pop = false) {
@@ -389,7 +440,8 @@ async function bootstrap() {
     }
 
     function spawnWave(waveSpec, layoutKey) {
-      const extraTotal = loopCount === 1 ? 0 : loopCount === 2 ? 1 : 2;
+      const extraTotal = (loopCount === 1 ? 0 : loopCount === 2 ? 1 : 2) +
+        (activeDecrees.includes('sovereign') && (currentRoomIndex === 4 || currentRoomIndex === 8) ? 1 : 0);
       let extraAdded = 0;
 
       for (const group of waveSpec) {
@@ -408,7 +460,7 @@ async function bootstrap() {
             rng.next
           );
           const rig = createEnemyRig(group.type, enemyLayer, beamLayer);
-          const enemy = createEnemyInstance(group.type, pos.x, pos.y, rig, loopCount);
+          const enemy = createEnemyInstance(group.type, pos.x, pos.y, rig, loopCount, activeDecrees);
           enemies.push(enemy);
         }
       }
@@ -427,13 +479,15 @@ async function bootstrap() {
       mutationFx.clearAll();
       boss.reset();
       fx.reset();
-      player.resetRun();
+      bullet2.recall();
+      player.resetRun(getCrownDef('iron'), []);
       playerRig.root.visible = false;
       playerRig.cloakGfx.visible = false;
       aimLaser.update(false, null, 0);
 
       arena.setLayout('open');
       // Autonomous ambient Crown Bullet bouncing in background
+      bullet.setCrownProfile(getCrownDef('iron'));
       bullet.fire(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.45, -0.78);
       bullet.state.speed = 460;
       bullet.state.vx = Math.cos(-0.78) * 460;
@@ -441,7 +495,11 @@ async function bootstrap() {
 
       gameState = 'TITLE';
       inputCtrl.setDisabled(true);
+      music.setMuffled(false);
+      music.setOverdrive(false);
+      music.setTrack('title');
       ui.syncRecords(recordsMgr.getRecords());
+      ui.renderCrownAndDecreeControls();
       ui.showTitle();
     }
 
@@ -457,6 +515,8 @@ async function bootstrap() {
 
       bullet.recall();
       bullet.resetRoomModifiers();
+      bullet2.recall();
+      bullet2.resetRoomModifiers();
       player.reloadForRoom();
       audio.setYankActive(false);
 
@@ -466,7 +526,8 @@ async function bootstrap() {
       hookBus.emit('onRoomStart', buildHookCtx({ roomNum: roomDef.room }));
 
       if (roomDef.isBoss) {
-        boss.spawn(loopCount);
+        music.setTrack('boss');
+        boss.spawn(loopCount, activeDecrees, getCrownDef(activeCrownId));
         if (skipBossIntro) {
           player.state.x = 270;
           player.state.y = 770;
@@ -483,6 +544,8 @@ async function bootstrap() {
         return;
       }
 
+      music.setTrack('combat');
+
       showRoomBanner(roomDef);
       gameState = 'SPAWNING';
       stateTimer = 0.35;
@@ -491,13 +554,20 @@ async function bootstrap() {
     function openMutationDraft(roomNum, onDone) {
       gameState = 'DRAFT';
       inputCtrl.setDisabled(true);
+      music.setMuffled(true);
       audio.playDraftOpen();
-      const cards = mutMgr.rollDraftCards(roomNum, rng.next);
+      const maxCards = activeDecrees.includes('scarcity') ? 2 : 3;
+      const cards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards);
       ui.openDraft(roomNum, cards, (chosen) => {
         if (chosen.id === '__od_vitality') {
-          player.state.maxHp += 1;
-          player.state.hp = player.state.maxHp;
-          audio.playHeal();
+          if (player.state.crownId === 'glass') {
+            player.state.moveSpeedMult = +(player.state.moveSpeedMult * 1.12).toFixed(3);
+            audio.playCardPick();
+          } else {
+            player.state.maxHp += 1;
+            player.state.hp = player.state.maxHp;
+            audio.playHeal();
+          }
         } else if (chosen.id === '__od_thrust') {
           player.state.moveSpeedMult = +(player.state.moveSpeedMult * 1.12).toFixed(3);
           audio.playCardPick();
@@ -511,6 +581,7 @@ async function bootstrap() {
           syncPlayerParryScale();
           audio.playCardPick();
         }
+        music.setMuffled(dbg.isOpen() || ui.isPauseOpen());
         inputCtrl.setDisabled(dbg.isOpen() || ui.isPauseOpen());
         onDone?.();
       });
@@ -522,6 +593,8 @@ async function bootstrap() {
         addScore(bonus, true);
         ui.showFlawlessToast(bonus);
       }
+
+      grantUnlocksWithToast({ roomCleared: roomNum });
 
       hookBus.emit('onRoomClear', buildHookCtx({ roomNum }));
       if (DRAFT_ROOMS.includes(roomNum)) {
@@ -538,20 +611,31 @@ async function bootstrap() {
       recordsMgr.recordRunStart();
       ui.setDailyModeBadge(isDaily);
 
+      activeCrownId = isDaily ? 'iron' : ui.getSelectedCrown();
+      activeDecrees = isDaily ? [] : ui.getActiveDecrees();
+      const crownDef = getCrownDef(activeCrownId);
+      runScoreMult = computeRunScoreMultiplier(activeCrownId, activeDecrees, CROWNS);
+      ui.updateCrownDecreeHud(activeCrownId, activeDecrees, isDaily);
+
       gsap.killTweensOf(roomBanner);
       if (roomBanner) roomBanner.style.opacity = '0';
       gameoverOverlay?.classList.add('hidden');
       victoryOverlay?.classList.add('hidden');
       ui.closePause();
       ui.closeRecords();
+      ui.closeDecrees();
 
       clearAllEnemies();
       mutationFx.clearAll();
       boss.reset();
       fx.reset();
+      bullet.setCrownProfile(crownDef);
+      bullet2.setCrownProfile(crownDef);
       bullet.recall();
       bullet.resetRoomModifiers();
-      player.resetRun();
+      bullet2.recall();
+      bullet2.resetRoomModifiers();
+      player.resetRun(crownDef, activeDecrees);
       audio.setYankActive(false);
 
       mutMgr.clearAll();
@@ -565,7 +649,9 @@ async function bootstrap() {
       totalKills = 0;
       slowmoBudget = SLOWMO_CONFIG.maxBudget;
       lastUiHp = -1;
-      ui.updateScoreHud(0, 1.0, false);
+      ui.updateScoreHud(0, getScoreMultiplier(), false);
+      music.setMuffled(false);
+      music.setOverdrive(false);
 
       ui.hideTitle(() => {
         inputCtrl.setDisabled(dbg.isOpen());
@@ -627,6 +713,7 @@ async function bootstrap() {
 
         gameState = 'GAME_OVER';
         stateTimer = 0.45;
+        music.playGameOverCadence();
         if (goScore) goScore.textContent = String(score);
         if (goRoom) goRoom.textContent = loopCount > 1 ? `L${loopCount} · R0${currentRoomIndex + 1}` : String(contRoom).padStart(2, '0');
         if (goKills) goKills.textContent = String(totalKills).padStart(2, '0');
@@ -649,8 +736,10 @@ async function bootstrap() {
       arena.setLayout('arbiter_reflectors');
       const segs = arena.getActiveSegments();
       resolveCircleArenaSegments(player.state, segs);
-      if (bullet.state.active) {
-        resolveCircleArenaSegments(bullet.state, segs);
+      for (const bCtrl of getActiveBulletCtrls()) {
+        if (bCtrl.state.active) {
+          resolveCircleArenaSegments(bCtrl.state, segs);
+        }
       }
     }
 
@@ -658,10 +747,13 @@ async function bootstrap() {
       totalKills += 1;
       addScore(3000 * loopCount, true);
       bullet.recall();
+      bullet2.recall();
       player.reloadForRoom();
       audio.setYankActive(false);
       fx.triggerBossFinisher(bx, by);
       audio.playBossDefeat();
+      music.setTrack('victory');
+      grantUnlocksWithToast({ bossCleared: true });
 
       const contRoom = getContinuousRoomNumber();
       const bossClearSec = loopCount === 1 ? runElapsedSec : null;
@@ -710,8 +802,11 @@ async function bootstrap() {
       onReflectorWarning: () => audio.playSpawn(),
       onReflectorsLock: () => handleBossPhase2ReflectorsLock(),
       onPhase3Enter: () => {
-        if (bullet.state.active && bullet.state.tier < 2) {
-          bullet.upgradeTier(2);
+        music.setBossPhase(3);
+        for (const bCtrl of getActiveBulletCtrls()) {
+          if (bCtrl.state.active && bCtrl.state.tier < 2) {
+            bCtrl.upgradeTier(2);
+          }
         }
       },
       onCleaveWindup: () => audio.playLanceCharge(),
@@ -1009,6 +1104,69 @@ async function bootstrap() {
       print('Cleared all localStorage records.', 'warn');
     });
 
+    // v1.1.0 Commands (5) -> 31 total
+    dbg.registerCommand('unlockall', 'unlockall', 'Unlock all Crowns & Decrees', ({}, { print }) => {
+      recordsMgr.unlockAll();
+      ui.renderCrownAndDecreeControls();
+      print('Unlocked all 4 Crowns & 5 Decrees.', 'ok');
+    });
+
+    dbg.registerCommand('lockall', 'lockall', 'Reset Crowns & Decrees to default locks', ({}, { print }) => {
+      recordsMgr.lockAll();
+      ui.setSelectedCrown('iron');
+      ui.clearDecrees();
+      ui.renderCrownAndDecreeControls();
+      print('Reset unlocks to Iron Crown only.', 'warn');
+    });
+
+    dbg.registerCommand('crown', 'crown <iron|twin|heavy|glass>', 'Switch active Crown & reload room', (args, { print }) => {
+      const id = (args[0] || '').toLowerCase();
+      if (!CROWNS[id]) return print('Usage: crown <iron|twin|heavy|glass>', 'err');
+      activeCrownId = id;
+      ui.setSelectedCrown(id);
+      const crownDef = getCrownDef(id);
+      runScoreMult = computeRunScoreMultiplier(activeCrownId, activeDecrees, CROWNS);
+      bullet.setCrownProfile(crownDef);
+      bullet2.setCrownProfile(crownDef);
+      bullet.recall();
+      bullet2.recall();
+      player.resetRun(crownDef, activeDecrees);
+      ui.updateCrownDecreeHud(activeCrownId, activeDecrees, rng.isDaily());
+      startRoom(currentRoomIndex, true);
+      print(`Switched to ${crownDef.name}`, 'ok');
+    });
+
+    dbg.registerCommand('decree', 'decree <id|clear>', 'Toggle a Cursed Decree or clear all', (args, { print }) => {
+      const id = (args[0] || '').toLowerCase();
+      if (id === 'clear') {
+        activeDecrees = [];
+        ui.clearDecrees();
+        runScoreMult = computeRunScoreMultiplier(activeCrownId, activeDecrees, CROWNS);
+        ui.updateCrownDecreeHud(activeCrownId, activeDecrees, rng.isDaily());
+        return print('Cleared all active Decrees.', 'warn');
+      }
+      if (!DECREES[id]) return print(`Unknown decree. Valid: ${Object.keys(DECREES).join(', ')}, clear`, 'err');
+      if (activeDecrees.includes(id)) activeDecrees = activeDecrees.filter((d) => d !== id);
+      else activeDecrees = [...activeDecrees, id];
+      runScoreMult = computeRunScoreMultiplier(activeCrownId, activeDecrees, CROWNS);
+      ui.updateCrownDecreeHud(activeCrownId, activeDecrees, rng.isDaily());
+      print(`Active Decrees: ${activeDecrees.length ? activeDecrees.join(', ') : 'NONE'}`, 'ok');
+    });
+
+    dbg.registerCommand('music', 'music <on|off|title|combat|boss|boss3|victory>', 'Control adaptive OST', (args, { print }) => {
+      const arg = (args[0] || '').toLowerCase();
+      if (arg === 'on' || arg === 'off') {
+        const val = arg === 'on';
+        ui.setMusicEnabled(val);
+        return print(`Music ${val ? 'ON' : 'OFF'}`, 'ok');
+      }
+      if (['title', 'combat', 'boss', 'boss3', 'victory'].includes(arg)) {
+        music.unlock().then(() => music.setTrack(arg));
+        return print(`Switched OST track -> ${arg}`, 'ok');
+      }
+      return print('Usage: music <on|off|title|combat|boss|boss3|victory>', 'err');
+    });
+
     // Boot directly into Live Brutalist Title Screen
     enterTitleState();
 
@@ -1118,24 +1276,36 @@ async function bootstrap() {
         return;
       }
 
+      const activeCtrls = getActiveBulletCtrls();
+      const activeStates = activeCtrls.map((c) => c.state);
+
       let dangerWarning = false;
-      if (bullet.state.active && (bullet.state.tier === 3 || (boss.state.active && boss.state.phase === 3 && bullet.state.hostileToPlayer)) && bullet.state.parryGraceTimer <= 0) {
-        const dx = player.state.x - bullet.state.x;
-        const dy = player.state.y - bullet.state.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > SLOWMO_CONFIG.resetDistance) {
-          slowmoBudget = SLOWMO_CONFIG.maxBudget;
-        } else if (dist < PARRY_CONFIG.outerDangerRadius && slowmoBudget > 0) {
-          const bSpeed = Math.hypot(bullet.state.vx, bullet.state.vy) || 1;
-          const approachDot = (dx / (dist || 1)) * (bullet.state.vx / bSpeed) +
-            (dy / (dist || 1)) * (bullet.state.vy / bSpeed);
-          if (approachDot > SLOWMO_CONFIG.approachDotMin) {
-            dangerWarning = true;
-            slowmoBudget = Math.max(0, slowmoBudget - rawDt);
+      let anyBulletActive = false;
+      let anyT2Plus = false;
+      for (const b of activeStates) {
+        if (!b.active) continue;
+        anyBulletActive = true;
+        if (b.tier >= 2) anyT2Plus = true;
+        if ((b.tier === 3 || (boss.state.active && boss.state.phase === 3 && b.hostileToPlayer)) && b.parryGraceTimer <= 0) {
+          const dx = player.state.x - b.x;
+          const dy = player.state.y - b.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < PARRY_CONFIG.outerDangerRadius && slowmoBudget > 0) {
+            const bSpeed = Math.hypot(b.vx, b.vy) || 1;
+            const approachDot = (dx / (dist || 1)) * (b.vx / bSpeed) + (dy / (dist || 1)) * (b.vy / bSpeed);
+            if (approachDot > SLOWMO_CONFIG.approachDotMin) {
+              dangerWarning = true;
+              slowmoBudget = Math.max(0, slowmoBudget - rawDt);
+            }
           }
         }
-      } else {
+      }
+      if (!dangerWarning && (!anyBulletActive || activeStates.every((b) => !b.active || Math.hypot(player.state.x - b.x, player.state.y - b.y) > SLOWMO_CONFIG.resetDistance))) {
         slowmoBudget = SLOWMO_CONFIG.maxBudget;
+      }
+
+      if (gameState === 'COMBAT') {
+        music.setOverdrive(anyT2Plus || player.state.parryChain >= 3);
       }
 
       if (gameState === 'ROOM_CLEAR') {
@@ -1148,22 +1318,37 @@ async function bootstrap() {
 
       if (input.fireReleased && player.state.isLoaded && player.state.alive) {
         const origin = getSafeMuzzleOrigin();
-        bullet.fire(origin.x, origin.y, player.state.aimAngle);
+        if (activeCtrls.length === 2) {
+          const spread = getCrownDef('twin').spreadAngle || 0.14;
+          activeCtrls[0].fire(origin.x, origin.y, player.state.aimAngle - spread);
+          activeCtrls[1].fire(origin.x, origin.y, player.state.aimAngle + spread);
+        } else {
+          activeCtrls[0].fire(origin.x, origin.y, player.state.aimAngle);
+        }
         player.triggerFireRecoil();
         audio.playFire();
         hookBus.emit('onFire', buildHookCtx());
       }
 
       if (input.parryPressed && !player.state.isLoaded && player.state.alive) {
-        const slashAngle = bullet.state.active
-          ? Math.atan2(bullet.state.y - player.state.y, bullet.state.x - player.state.x)
+        let nearest = activeStates.find((b) => b.active) || activeStates[0];
+        let bestD = Infinity;
+        for (const b of activeStates) {
+          if (!b.active) continue;
+          const d = Math.hypot(b.x - player.state.x, b.y - player.state.y);
+          if (d < bestD) { bestD = d; nearest = b; }
+        }
+        const slashAngle = nearest?.active
+          ? Math.atan2(nearest.y - player.state.y, nearest.x - player.state.x)
           : player.state.aimAngle;
         if (player.startParrySlash(slashAngle)) {
           audio.playSlashWhiff();
         }
       }
 
-      audio.setYankActive(input.yankHeld && !player.state.isLoaded && bullet.state.active && !bullet.state.capturedBy);
+      const anyYankTarget = activeStates.some((b) => b.active && !b.capturedBy);
+      const isYanking = input.yankHeld && !player.state.isLoaded && anyYankTarget;
+      audio.setYankActive(isYanking);
 
       if (simDt > 0) {
         elapsed += simDt;
@@ -1182,105 +1367,145 @@ async function bootstrap() {
           }
         }
 
-        player.update(input, bullet.state, allSegments, simDt, elapsed, dangerWarning, () => {
+        player.update(input, activeStates, allSegments, simDt, elapsed, dangerWarning, () => {
           hookBus.emit('onParry', buildHookCtx({ parrySuccess: false }));
         });
 
         hookBus.emit('onTick', buildHookCtx({ dt: simDt }));
 
-        if (boss.state.active && boss.state.alive && mutMgr.hasMutation('static_arc') && bullet.state.active && bullet.state.tier >= 2) {
-          if (Math.hypot(boss.state.x - bullet.state.x, boss.state.y - bullet.state.y) <= 72 + boss.state.radius) {
-            if (boss.applyPassiveChip('static_arc', bossCallbacks)) {
-              mutationFx.spawnStaticBolt(bullet.state.x, bullet.state.y, boss.state.x, boss.state.y);
-              audio.playTetherZap();
+        if (isYanking) {
+          if (player.state.crownId === 'heavy') {
+            if (!player.state.wasGrappling && player.state.grappleArmorCd <= 0) {
+              const heavyDef = getCrownDef('heavy');
+              player.state.grappleArmorTimer = heavyDef.grappleArmorDur || 0.22;
+              player.state.grappleArmorCd = heavyDef.grappleArmorCd || 0.65;
+            }
+            player.state.wasGrappling = true;
+            applyHeavySnapGrapple(player.state, activeStates[0], allSegments, simDt, getCrownDef('heavy').grappleSpeed || 540);
+          } else {
+            for (const b of activeStates) {
+              if (b.active && !b.capturedBy) applyMagneticYank(b, player.state.x, player.state.y, simDt);
             }
           }
-        }
-
-        if (input.yankHeld && !player.state.isLoaded && bullet.state.active && !bullet.state.capturedBy) {
-          applyMagneticYank(bullet.state, player.state.x, player.state.y, simDt);
           hookBus.emit('onYank', buildHookCtx({ dt: simDt }));
+        } else {
+          player.state.wasGrappling = false;
         }
 
-        if (checkParryCatch(bullet.state, player.state, player.state.parryScale)) {
-          const newTier = Math.min(3, bullet.state.tier + 1);
-          const redirectAngle = computeParryRedirectAngle(
-            input,
-            player.state,
-            bullet.state,
-            boss.state,
-            ui.settings.rallyAssist
-          );
-          const overrideSpeed = boss.state.active && boss.state.alive
-            ? Math.max(TIER_CONFIG[newTier].speed, BOSS_CONFIG.rallySpeeds[Math.min(3, boss.state.rallyCount)])
-            : null;
-
-          player.onParrySuccess(redirectAngle);
-          bullet.redirectOnParry(redirectAngle, newTier, overrideSpeed);
-          slowmoBudget = SLOWMO_CONFIG.maxBudget;
-          addScore(50 * newTier, false);
-
-          const dirX = Math.cos(redirectAngle);
-          const dirY = Math.sin(redirectAngle);
-          const tierCfg = TIER_CONFIG[newTier];
-
-          sparks.spawnBurst(bullet.state.x, bullet.state.y, dirX, dirY, 20, tierCfg.color, 1.8);
-          fx.triggerParryImpact(bullet.state.x, bullet.state.y, newTier, dirX, dirY);
-          audio.playParry(newTier, player.state.parryChain);
-          hookBus.emit('onParry', buildHookCtx({ parrySuccess: true, newTier }));
+        if (player.state.grappleArmorTimer > 0) {
+          checkArmoredRamEnemies(player.state, enemies, allSegments, (enemy, killed, nx, ny) => {
+            if (killed) {
+              killEnemy(enemy, false);
+            } else {
+              sparks.spawnBurst(enemy.x, enemy.y, nx, ny, 8, 0xF59E0B, 1.3);
+              audio.playShieldClang();
+            }
+          });
         }
 
-        const substeps = stepBulletPhysics(
-          bullet.state,
-          simDt,
-          allSegments,
-          enemies,
-          {
-            onWallBounce: (wallX, wallY, seg) => {
-              bullet.state.bounces += 1;
-              bullet.triggerBounceSquash();
-              if (bullet.state.hostileToPlayer) {
-                bullet.state.hostileBounces += 1;
-                if (bullet.state.hostileBounces >= 2) {
-                  if (boss.state.active) boss.state.rallyCount = 0;
-                  if (boss.state.active && boss.state.phase === 3) {
-                    bullet.state.hostileToPlayer = false;
-                    bullet.upgradeTier(2);
-                  } else {
-                    bullet.coolHostileToSafe();
+        let totalStepCount = 0;
+        for (const bCtrl of activeCtrls) {
+          const b = bCtrl.state;
+
+          if (boss.state.active && boss.state.alive && mutMgr.hasMutation('static_arc') && b.active && b.tier >= 2) {
+            if (Math.hypot(boss.state.x - b.x, boss.state.y - b.y) <= 72 + boss.state.radius) {
+              if (boss.applyPassiveChip('static_arc', bossCallbacks)) {
+                mutationFx.spawnStaticBolt(b.x, b.y, boss.state.x, boss.state.y);
+                audio.playTetherZap();
+              }
+            }
+          }
+
+          if (checkParryCatch(b, player.state, player.state.parryScale)) {
+            b._lastParriedSlash = player.state.slashCount;
+            const newTier = Math.min(3, b.tier + 1);
+            const redirectAngle = computeParryRedirectAngle(
+              input,
+              player.state,
+              b,
+              boss.state,
+              ui.settings.rallyAssist
+            );
+            const overrideSpeed = boss.state.active && boss.state.alive
+              ? Math.max(TIER_CONFIG[newTier].speed, BOSS_CONFIG.rallySpeeds[Math.min(3, boss.state.rallyCount)])
+              : null;
+
+            player.onParrySuccess(redirectAngle);
+            grantUnlocksWithToast({ parryChain: player.state.parryChain });
+            bCtrl.redirectOnParry(redirectAngle, newTier, overrideSpeed);
+            slowmoBudget = SLOWMO_CONFIG.maxBudget;
+            addScore(50 * newTier, false);
+
+            const dirX = Math.cos(redirectAngle);
+            const dirY = Math.sin(redirectAngle);
+            const tierCfg = TIER_CONFIG[newTier];
+
+            sparks.spawnBurst(b.x, b.y, dirX, dirY, 20, tierCfg.color, 1.8);
+            fx.triggerParryImpact(b.x, b.y, newTier, dirX, dirY);
+            audio.playParry(newTier, player.state.parryChain);
+            hookBus.emit('onParry', buildHookCtx({ bullet: b, bulletCtrl: bCtrl, parrySuccess: true, newTier }));
+          }
+
+          const substeps = stepBulletPhysics(
+            b,
+            simDt,
+            allSegments,
+            enemies,
+            {
+              onWallBounce: (wallX, wallY, seg) => {
+                b.bounces += 1;
+                bCtrl.triggerBounceSquash();
+                if (b.hostileToPlayer) {
+                  b.hostileBounces += 1;
+                  if (b.hostileBounces >= 2) {
+                    if (boss.state.active) boss.state.rallyCount = 0;
+                    if (boss.state.active && boss.state.phase === 3) {
+                      b.hostileToPlayer = false;
+                      bCtrl.upgradeTier(2);
+                    } else {
+                      bCtrl.coolHostileToSafe();
+                    }
+                  }
+                } else if (activeDecrees.includes('volatility') && b.tier === 2) {
+                  b.volatileBounces = (b.volatileBounces || 0) + 1;
+                  if (b.volatileBounces >= 3) {
+                    bCtrl.markVolatileHostile();
                   }
                 }
-              }
-              const col = bullet.state.hostileToPlayer
-                ? COLORS.hostileOrange
-                : TIER_CONFIG[bullet.state.tier].color;
-              arena.triggerWallFlash(wallX, wallY, seg, col);
-              sparks.spawnBurst(wallX, wallY, seg.nx, seg.ny, bullet.state.tier === 3 ? 12 : 9, col);
-              fx.triggerWallBounce(seg.nx, seg.ny);
-              audio.playBounce(bullet.state.tier);
-              hookBus.emit('onBounce', buildHookCtx({
-                bouncePoint: { x: wallX, y: wallY },
-                bounceNormal: { x: seg.nx, y: seg.ny },
-              }));
+                const col = b.hostileToPlayer
+                  ? COLORS.hostileOrange
+                  : TIER_CONFIG[b.tier].color;
+                arena.triggerWallFlash(wallX, wallY, seg, col);
+                sparks.spawnBurst(wallX, wallY, seg.nx, seg.ny, b.tier === 3 ? 12 : 9, col);
+                fx.triggerWallBounce(seg.nx, seg.ny);
+                audio.playBounce(b.tier);
+                hookBus.emit('onBounce', buildHookCtx({
+                  bullet: b,
+                  bulletCtrl: bCtrl,
+                  bouncePoint: { x: wallX, y: wallY },
+                  bounceNormal: { x: seg.nx, y: seg.ny },
+                }));
+              },
+              onVexCapture: (vex) => {
+                vex.capturedBullet = true;
+                vex.holdTimer = ENEMY_TYPES.VEX.holdDuration;
+                bCtrl.captureByVex(vex);
+                sparks.spawnBurst(vex.x, vex.y, 0, 1, 10, COLORS.hostileOrange, Math.PI * 2);
+                audio.playVexCatch();
+              },
+              onShieldDeflect: (_aegis, hitX, hitY, nx, ny) => {
+                sparks.spawnBurst(hitX, hitY, nx, ny, 14, COLORS.bronzeBevel, 1.6);
+                fx.triggerWallBounce(-nx, -ny);
+                audio.playShieldClang();
+              },
+              onEnemyKill: (enemy, isShieldShatter) => killEnemy(enemy, isShieldShatter),
+              onBossHit: () => boss.handleBulletHit(bCtrl, player.state, allSegments, bossCallbacks),
             },
-            onVexCapture: (vex) => {
-              vex.capturedBullet = true;
-              vex.holdTimer = ENEMY_TYPES.VEX.holdDuration;
-              bullet.captureByVex(vex);
-              sparks.spawnBurst(vex.x, vex.y, 0, 1, 10, COLORS.hostileOrange, Math.PI * 2);
-              audio.playVexCatch();
-            },
-            onShieldDeflect: (_aegis, hitX, hitY, nx, ny) => {
-              sparks.spawnBurst(hitX, hitY, nx, ny, 14, COLORS.bronzeBevel, 1.6);
-              fx.triggerWallBounce(-nx, -ny);
-              audio.playShieldClang();
-            },
-            onEnemyKill: (enemy, isShieldShatter) => killEnemy(enemy, isShieldShatter),
-            onBossHit: () => boss.handleBulletHit(bullet, player.state, allSegments, bossCallbacks),
-          },
-          boss.state
-        );
-        lastSubsteps = bullet.state.active ? substeps : 0;
+            boss.state
+          );
+          if (b.active) totalStepCount = Math.max(totalStepCount, substeps);
+        }
+        lastSubsteps = totalStepCount;
 
         stepSecondaryProjectiles(
           mutationFx,
@@ -1344,16 +1569,19 @@ async function bootstrap() {
           }
         }
 
-        if (checkHostileBulletHit(bullet.state, player.state)) {
-          if (boss.state.active) boss.state.rallyCount = 0;
-          const bounceAway = Math.atan2(bullet.state.y - player.state.y, bullet.state.x - player.state.x);
-          bullet.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
-          applyPlayerDamage();
-        } else if (checkTier3SelfHit(bullet.state, player.state)) {
-          player.state.parryChain = 0;
-          const bounceAway = Math.atan2(bullet.state.y - player.state.y, bullet.state.x - player.state.x);
-          bullet.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
-          applyPlayerDamage();
+        for (const bCtrl of activeCtrls) {
+          const b = bCtrl.state;
+          if (checkHostileBulletHit(b, player.state)) {
+            if (boss.state.active) boss.state.rallyCount = 0;
+            const bounceAway = Math.atan2(b.y - player.state.y, b.x - player.state.x);
+            bCtrl.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
+            applyPlayerDamage();
+          } else if (checkTier3SelfHit(b, player.state)) {
+            player.state.parryChain = 0;
+            const bounceAway = Math.atan2(b.y - player.state.y, b.x - player.state.x);
+            bCtrl.redirectOnParry(bounceAway, boss.state.active && boss.state.phase === 3 ? 2 : 1);
+            applyPlayerDamage();
+          }
         }
 
         if (gameState === 'COMBAT' && !roomDef.isBoss) {
@@ -1368,7 +1596,9 @@ async function bootstrap() {
           }
         }
 
-        bullet.updateVisuals(simDt, elapsed);
+        for (const bCtrl of activeCtrls) {
+          bCtrl.updateVisuals(simDt, elapsed);
+        }
         mutationFx.render(simDt, elapsed);
         arena.updateWallFlashes(simDt);
         sparks.update(simDt);

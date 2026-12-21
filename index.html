@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#08090C" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>ONE-SHOT CROWN // v1.0.0</title>
+  <title>ONE-SHOT CROWN // v1.1.0</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E1015'/%3E%3Cpolygon points='4,24 6,10 12,16 16,6 20,16 26,10 28,24' fill='%23F5B841'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./style.css" />
@@ -26,8 +26,14 @@
     <!-- Desktop Left Sidebar -->
     <aside class="sidebar sidebar-left" aria-label="Game Status">
       <div class="panel-header">
-        <div class="brand-tag">MATTE TACTICAL // LAUNCH <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
-        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.0.0</span></h1>
+        <div class="brand-tag">MATTE TACTICAL // CROWN &amp; DECREE <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
+        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.1.0</span></h1>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-label">CROWN &amp; DECREES</div>
+        <div id="desktop-crown-tag" class="crown-badge-tag">IRON CROWN // 1.00x</div>
+        <div id="desktop-decrees-tag" class="decrees-mini-tag">0 DECREES ACTIVE</div>
       </div>
 
       <div class="panel-section">
@@ -84,7 +90,7 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">ARENA 540×960 // v1.0.0</div>
+        <div class="arena-spec">ARENA 540×960 // v1.1.0</div>
       </div>
     </aside>
 
@@ -122,6 +128,12 @@
         <!-- Flawless Room Toast -->
         <div id="flawless-toast" class="flawless-toast hidden" aria-live="polite">FLAWLESS +500</div>
 
+        <!-- Unlock Toast Banner -->
+        <div id="unlock-toast" class="unlock-toast hidden" aria-live="polite">
+          <div class="unlock-toast-eyebrow">FEAT UNLOCKED</div>
+          <div id="unlock-toast-name" class="unlock-toast-name">TWIN CROWN</div>
+        </div>
+
         <!-- Boss HUD Bar (Room 10) -->
         <div id="boss-hud" class="boss-hud hidden" aria-label="Boss Status">
           <div class="boss-hud-top">
@@ -155,8 +167,18 @@
               <rect x="8" y="39" width="48" height="3" fill="#F4F4F0"/>
             </svg>
           </div>
-          <div class="title-version">MATTE ACTION ROGUELITE // v1.0.0</div>
+          <div class="title-version">MATTE ACTION ROGUELITE // v1.1.0</div>
           <h2 class="title-logo">ONE-SHOT<br/>CROWN</h2>
+
+          <!-- Crown Selector Strip -->
+          <div class="crown-selector-wrap">
+            <div class="crown-selector-head">
+              <span class="crown-selector-label">STARTING CROWN</span>
+              <span id="title-mult-pill" class="title-mult-pill">MULT 1.00x</span>
+            </div>
+            <div id="title-crown-strip" class="title-crown-strip" role="radiogroup" aria-label="Starting Crown"></div>
+            <div id="title-crown-desc" class="title-crown-desc">Classic balanced loadout: 3 HP, 1 standard Crown Bullet.</div>
+          </div>
 
           <div class="title-actions">
             <button id="title-play-btn" class="title-btn-primary" type="button">PLAY</button>
@@ -164,7 +186,8 @@
               <span>DAILY RUN</span>
               <span id="title-daily-meta" class="daily-meta">2026-12-21 · BEST 0</span>
             </button>
-            <div class="title-util-row">
+            <div class="title-util-row three-col">
+              <button id="title-decrees-btn" class="title-btn-util" type="button">DECREES [0/5]</button>
               <button id="title-records-btn" class="title-btn-util" type="button">RECORDS</button>
               <button id="title-options-btn" class="title-btn-util" type="button">OPTIONS &#9881;</button>
             </div>
@@ -172,6 +195,20 @@
 
           <div id="title-controls-hint" class="title-controls-hint">
             WASD MOVE · HOLD SPACE AIM/FIRE · TAP SPACE PARRY · SHIFT YANK
+          </div>
+        </div>
+
+        <!-- Cursed Decrees Modal -->
+        <div id="decrees-overlay" class="end-overlay hidden" role="dialog" aria-label="Cursed Decrees">
+          <div class="overlay-card decrees-card">
+            <div class="overlay-tag tag-gold">MIX-AND-MATCH MODIFIERS</div>
+            <h2 class="overlay-title">CURSED DECREES</h2>
+            <div class="decrees-sub">Stack decrees for +0.25x Score each (Standard Run only)</div>
+            <div id="decrees-list" class="decrees-list"></div>
+            <div class="pause-actions">
+              <button id="decrees-clear-btn" class="overlay-btn dark-btn" type="button">CLEAR ALL</button>
+              <button id="decrees-close-btn" class="overlay-btn gold-btn" type="button">DONE</button>
+            </div>
           </div>
         </div>
 
@@ -221,6 +258,13 @@
                   <span class="option-desc">Procedural Tone.js sound effects</span>
                 </div>
                 <button id="opt-audio" class="opt-toggle is-on" type="button">ON</button>
+              </div>
+              <div class="option-row">
+                <div class="option-meta">
+                  <span class="option-name">MUSIC (OST)</span>
+                  <span class="option-desc">Adaptive Tone.js procedural soundtrack</span>
+                </div>
+                <button id="opt-music" class="opt-toggle is-on" type="button">ON</button>
               </div>
               <div class="option-row">
                 <div class="option-meta">
@@ -278,7 +322,7 @@
         <!-- Backtick (`) Debug Console Overlay -->
         <div id="debug-console" class="debug-console hidden" role="dialog" aria-label="Debug Console">
           <div class="debug-header">
-            <span>CROWN TERMINAL // v1.0.0</span>
+            <span>CROWN TERMINAL // v1.1.0</span>
             <span class="debug-hint">TAB AUTOCOMPLETE · ESC CLOSE</span>
           </div>
           <div id="debug-log" class="debug-log"></div>

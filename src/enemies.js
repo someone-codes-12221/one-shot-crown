@@ -95,10 +95,11 @@ export function findFairSpawnPosition(playerX, playerY, layoutKey, enemyType, ex
   };
 }
 
-export function createEnemyInstance(type, x, y, rig, loopCount = 1) {
+export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecrees = []) {
   const spec = ENEMY_TYPES[type];
   const uid = nextEnemyUid++;
-  const speedScale = Math.min(1.32, 1 + (loopCount - 1) * 0.08);
+  const hasteMult = activeDecrees.includes('haste') ? 1.2 : 1.0;
+  const speedScale = Math.min(1.48, (1 + (loopCount - 1) * 0.08) * hasteMult);
   const base = {
     uid,
     id: String(uid),
@@ -115,6 +116,7 @@ export function createEnemyInstance(type, x, y, rig, loopCount = 1) {
     spawningTimer: ENEMY_CONFIG.spawnTelegraphDuration,
     popTimer: 0,
     hitCooldown: 0,
+    ramCooldown: 0,
     zapHits: 0,
     stunTimer: 0,
     rig,
@@ -151,6 +153,9 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
 
   if (enemy.hitCooldown > 0) {
     enemy.hitCooldown = Math.max(0, enemy.hitCooldown - dt);
+  }
+  if (enemy.ramCooldown > 0) {
+    enemy.ramCooldown = Math.max(0, enemy.ramCooldown - dt);
   }
 
   if (enemy.spawningTimer > 0) {

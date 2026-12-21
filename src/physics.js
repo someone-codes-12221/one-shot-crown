@@ -161,11 +161,59 @@ export function applyMagneticYank(bullet, playerX, playerY, dt) {
 }
 
 export function checkParryCatch(bullet, player, parryScale = 1) {
-  if (!bullet.active || bullet.capturedBy || player.parryActiveTimer <= 0 || player.parryAlreadyHit) {
+  if (!bullet.active || bullet.capturedBy || player.parryActiveTimer <= 0) {
+    return false;
+  }
+  if (player.crownId !== 'twin' && player.parryAlreadyHit) {
+    return false;
+  }
+  if (bullet._lastParriedSlash === player.slashCount && player.slashCount > 0) {
     return false;
   }
   const dist = Math.hypot(bullet.x - player.x, bullet.y - player.y);
   return dist <= PARRY_CONFIG.catchRadius * parryScale;
+}
+
+export function applyHeavySnapGrapple(player, bullet, allSegments, dt, grappleSpeed = 540) {
+  if (!bullet?.active || bullet.capturedBy) return;
+  const dx = bullet.x - player.x;
+  const dy = bullet.y - player.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist <= 26) return;
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const step = Math.min(dist - 26, grappleSpeed * dt);
+  player.x += nx * step;
+  player.y += ny * step;
+  player.vx = nx * grappleSpeed;
+  player.vy = ny * grappleSpeed;
+  resolveCircleArenaSegments(player, allSegments);
+}
+
+export function checkArmoredRamEnemies(player, enemies, allSegments, onRamHit) {
+  if (player.grappleArmorTimer <= 0 || !enemies) return;
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e.alive || e.spawningTimer > 0 || e.ramCooldown > 0) continue;
+    const dx = e.x - player.x;
+    const dy = e.y - player.y;
+    const dist = Math.hypot(dx, dy);
+    const minDist = player.radius + e.radius + 6;
+    if (dist <= minDist) {
+      e.ramCooldown = 0.35;
+      const nx = dist > 0.001 ? dx / dist : 0;
+      const ny = dist > 0.001 ? dy / dist : -1;
+      if (e.type === 'DART') {
+        onRamHit?.(e, true, nx, ny);
+      } else {
+        e.x += nx * 28;
+        e.y += ny * 28;
+        e.stunTimer = Math.max(e.stunTimer || 0, 0.45);
+        resolveCircleArenaSegments(e, allSegments);
+        onRamHit?.(e, false, nx, ny);
+      }
+    }
+  }
 }
 
 export function computeParryRedirectAngle(input, player, bullet, bossState = null, rallyAssist = false) {
@@ -316,6 +364,7 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
         if (
           e.type === 'VEX' &&
           bullet.tier === 1 &&
+          bullet.crownId !== 'heavy' &&
           !bullet.hostileToPlayer &&
           !e.capturedBullet &&
           e.postReleaseGrace <= 0
@@ -340,7 +389,7 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
             );
             const frontArc = (70 * Math.PI) / 180;
 
-            if (diff <= frontArc && bullet.tier === 1) {
+            if (diff <= frontArc && bullet.tier === 1 && bullet.crownId !== 'heavy') {
               bullet.x = e.x + nx * (hitR + 2);
               bullet.y = e.y + ny * (hitR + 2);
               const vn = bullet.vx * nx + bullet.vy * ny;

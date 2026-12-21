@@ -1,10 +1,14 @@
 import gsap from 'gsap';
 import { DRAFT_ROOMS, COLORS } from './config.js';
+import { CROWNS, CROWN_ORDER, getCrownDef } from './crowns.js';
+import { DECREES, DECREE_ORDER, computeRunScoreMultiplier } from './decrees.js';
 
 const STORAGE_KEYS = {
   rallyAssist: 'osc_rally_assist',
   audioMuted: 'osc_audio_muted',
+  musicEnabled: 'osc_music_enabled',
   haptics: 'osc_haptics',
+  selectedCrown: 'osc_selected_crown',
 };
 
 function loadBool(key, defaultVal) {
@@ -75,10 +79,25 @@ export function createDraftAndHudUI(callbacks = {}) {
   const pauseOverlay = document.getElementById('pause-overlay');
   const optRallyBtn = document.getElementById('opt-rally-assist');
   const optAudioBtn = document.getElementById('opt-audio');
+  const optMusicBtn = document.getElementById('opt-music');
   const optHapticsBtn = document.getElementById('opt-haptics');
   const pauseResumeBtn = document.getElementById('pause-resume-btn');
   const pauseRestartBtn = document.getElementById('pause-restart-btn');
   const pauseTitleBtn = document.getElementById('pause-title-btn');
+
+  // v1.1.0 Crown, Decrees & Unlock Toast DOM
+  const titleCrownStrip = document.getElementById('title-crown-strip');
+  const titleCrownDesc = document.getElementById('title-crown-desc');
+  const titleMultPill = document.getElementById('title-mult-pill');
+  const titleDecreesBtn = document.getElementById('title-decrees-btn');
+  const decreesOverlay = document.getElementById('decrees-overlay');
+  const decreesListEl = document.getElementById('decrees-list');
+  const decreesClearBtn = document.getElementById('decrees-clear-btn');
+  const decreesCloseBtn = document.getElementById('decrees-close-btn');
+  const desktopCrownTag = document.getElementById('desktop-crown-tag');
+  const desktopDecreesTag = document.getElementById('desktop-decrees-tag');
+  const unlockToastEl = document.getElementById('unlock-toast');
+  const unlockToastNameEl = document.getElementById('unlock-toast-name');
 
   // Game Over & Victory Buttons
   const overdriveBtn = document.getElementById('overdrive-btn');
@@ -88,8 +107,20 @@ export function createDraftAndHudUI(callbacks = {}) {
   const settings = {
     rallyAssist: loadBool(STORAGE_KEYS.rallyAssist, true),
     audioMuted: loadBool(STORAGE_KEYS.audioMuted, false),
+    musicEnabled: loadBool(STORAGE_KEYS.musicEnabled, true),
     haptics: loadBool(STORAGE_KEYS.haptics, true),
   };
+
+  let selectedCrownId = 'iron';
+  try {
+    const savedCrown = localStorage.getItem(STORAGE_KEYS.selectedCrown);
+    if (savedCrown && CROWNS[savedCrown]) selectedCrownId = savedCrown;
+  } catch {
+    selectedCrownId = 'iron';
+  }
+  let activeDecrees = [];
+  let decreesOpen = false;
+  let unlockMgrRef = null;
 
   let activeCards = [];
   let onSelectCallback = null;
@@ -116,6 +147,10 @@ export function createDraftAndHudUI(callbacks = {}) {
       optAudioBtn.textContent = settings.audioMuted ? 'OFF' : 'ON';
       optAudioBtn.classList.toggle('is-on', !settings.audioMuted);
     }
+    if (optMusicBtn) {
+      optMusicBtn.textContent = settings.musicEnabled ? 'ON' : 'OFF';
+      optMusicBtn.classList.toggle('is-on', settings.musicEnabled);
+    }
     if (optHapticsBtn) {
       optHapticsBtn.textContent = settings.haptics ? 'ON' : 'OFF';
       optHapticsBtn.classList.toggle('is-on', settings.haptics);
@@ -135,6 +170,13 @@ export function createDraftAndHudUI(callbacks = {}) {
     callbacks.onAudioChange?.(settings.audioMuted);
   }
 
+  function setMusicEnabled(val) {
+    settings.musicEnabled = !!val;
+    saveBool(STORAGE_KEYS.musicEnabled, settings.musicEnabled);
+    syncOptionsUI();
+    callbacks.onMusicChange?.(settings.musicEnabled);
+  }
+
   function setHaptics(val) {
     settings.haptics = !!val;
     saveBool(STORAGE_KEYS.haptics, settings.haptics);
@@ -144,6 +186,7 @@ export function createDraftAndHudUI(callbacks = {}) {
 
   optRallyBtn?.addEventListener('click', () => setRallyAssist(!settings.rallyAssist));
   optAudioBtn?.addEventListener('click', () => setAudioMuted(!settings.audioMuted));
+  optMusicBtn?.addEventListener('click', () => setMusicEnabled(!settings.musicEnabled));
   optHapticsBtn?.addEventListener('click', () => setHaptics(!settings.haptics));
   pauseResumeBtn?.addEventListener('click', () => closePause());
   pauseRestartBtn?.addEventListener('click', () => {
@@ -160,9 +203,179 @@ export function createDraftAndHudUI(callbacks = {}) {
 
   titlePlayBtn?.addEventListener('click', () => callbacks.onStartRun?.(false));
   titleDailyBtn?.addEventListener('click', () => callbacks.onStartRun?.(true));
+  titleDecreesBtn?.addEventListener('click', () => openDecrees());
   titleRecordsBtn?.addEventListener('click', () => openRecords());
   titleOptionsBtn?.addEventListener('click', () => openPause());
   recordsCloseBtn?.addEventListener('click', () => closeRecords());
+  decreesCloseBtn?.addEventListener('click', () => closeDecrees());
+  decreesClearBtn?.addEventListener('click', () => clearDecrees());
+
+  function isCrownUnlocked(id) {
+    if (!unlockMgrRef) return id === 'iron';
+    return unlockMgrRef.isCrownUnlocked(id);
+  }
+
+  function isDecreeUnlocked(id) {
+    if (!unlockMgrRef) return false;
+    return unlockMgrRef.isDecreeUnlocked(id);
+  }
+
+  function renderCrownAndDecreeControls() {
+    if (!isCrownUnlocked(selectedCrownId)) selectedCrownId = 'iron';
+    const crown = getCrownDef(selectedCrownId);
+
+    if (titleCrownStrip) {
+      titleCrownStrip.innerHTML = CROWN_ORDER.map((id) => {
+        const c = CROWNS[id];
+        const unlocked = isCrownUnlocked(id);
+        const selected = id === selectedCrownId;
+        return `
+          <button type="button"
+            class="crown-card-btn ${selected ? 'selected' : ''} ${unlocked ? '' : 'locked'}"
+            data-crown="${id}"
+            style="--crown-color:${c.color}"
+            title="${unlocked ? c.name : 'LOCKED: ' + c.unlockText}">
+            <span class="crown-dot"></span>
+            <span>${c.shortName}</span>
+          </button>
+        `;
+      }).join('');
+
+      titleCrownStrip.querySelectorAll('.crown-card-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cid = btn.getAttribute('data-crown');
+          if (!isCrownUnlocked(cid)) {
+            if (titleCrownDesc) titleCrownDesc.textContent = `LOCKED — ${CROWNS[cid].unlockText}`;
+            return;
+          }
+          setSelectedCrown(cid);
+        });
+      });
+    }
+
+    if (titleCrownDesc) {
+      titleCrownDesc.textContent = crown.desc;
+    }
+
+    const mult = computeRunScoreMultiplier(selectedCrownId, activeDecrees, CROWNS);
+    if (titleMultPill) {
+      titleMultPill.textContent = `MULT ${mult.toFixed(2)}x`;
+    }
+    if (titleDecreesBtn) {
+      titleDecreesBtn.textContent = `DECREES [${activeDecrees.length}/5]`;
+    }
+
+    if (decreesListEl) {
+      decreesListEl.innerHTML = DECREE_ORDER.map((id) => {
+        const d = DECREES[id];
+        const unlocked = isDecreeUnlocked(id);
+        const active = activeDecrees.includes(id);
+        return `
+          <button type="button"
+            class="decree-item ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}"
+            data-decree="${id}">
+            <div class="decree-info">
+              <div class="decree-name" style="color:${unlocked ? d.color : '#6B748B'}">${d.name}</div>
+              <div class="decree-desc">${unlocked ? d.desc : 'LOCKED: ' + d.unlockText}</div>
+            </div>
+            <span class="decree-state-pill">${unlocked ? (active ? '+0.25x ON' : 'OFF') : 'LOCKED'}</span>
+          </button>
+        `;
+      }).join('');
+
+      decreesListEl.querySelectorAll('.decree-item').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const did = btn.getAttribute('data-decree');
+          if (!isDecreeUnlocked(did)) return;
+          toggleDecree(did);
+        });
+      });
+    }
+  }
+
+  function setSelectedCrown(id) {
+    if (!CROWNS[id]) return false;
+    selectedCrownId = id;
+    try {
+      localStorage.setItem(STORAGE_KEYS.selectedCrown, id);
+    } catch {
+      // Ignore
+    }
+    renderCrownAndDecreeControls();
+    return true;
+  }
+
+  function toggleDecree(id) {
+    if (!DECREES[id]) return;
+    if (activeDecrees.includes(id)) {
+      activeDecrees = activeDecrees.filter((d) => d !== id);
+    } else {
+      activeDecrees = [...activeDecrees, id];
+    }
+    renderCrownAndDecreeControls();
+  }
+
+  function clearDecrees() {
+    activeDecrees = [];
+    renderCrownAndDecreeControls();
+  }
+
+  function openDecrees() {
+    decreesOpen = true;
+    renderCrownAndDecreeControls();
+    decreesOverlay?.classList.remove('hidden');
+  }
+
+  function closeDecrees() {
+    decreesOpen = false;
+    decreesOverlay?.classList.add('hidden');
+  }
+
+  function bindUnlockManager(mgr) {
+    unlockMgrRef = mgr;
+    renderCrownAndDecreeControls();
+  }
+
+  function updateCrownDecreeHud(crownId, decreesArr, isDaily) {
+    const c = getCrownDef(crownId);
+    const mult = computeRunScoreMultiplier(crownId, decreesArr, CROWNS);
+    if (desktopCrownTag) {
+      desktopCrownTag.textContent = `${c.name} // ${mult.toFixed(2)}x`;
+      desktopCrownTag.style.color = c.color;
+    }
+    if (desktopDecreesTag) {
+      if (isDaily) desktopDecreesTag.textContent = 'DAILY LOCKED (IRON / 0 DECREES)';
+      else if (decreesArr.length === 0) desktopDecreesTag.textContent = '0 DECREES ACTIVE';
+      else desktopDecreesTag.textContent = decreesArr.map((id) => DECREES[id]?.shortName || id.toUpperCase()).join(' · ');
+    }
+  }
+
+  function showUnlockToast(label) {
+    if (!unlockToastEl || !unlockToastNameEl) return;
+    unlockToastNameEl.textContent = label;
+    unlockToastEl.classList.remove('hidden');
+    gsap.killTweensOf(unlockToastEl);
+    gsap.fromTo(
+      unlockToastEl,
+      { opacity: 0, y: -16, scale: 0.92 },
+      {
+        opacity: 1,
+        y: 0,
+        scale: 1,
+        duration: 0.25,
+        ease: 'back.out(1.6)',
+        onComplete: () => {
+          gsap.to(unlockToastEl, {
+            opacity: 0,
+            y: -12,
+            delay: 2.1,
+            duration: 0.3,
+            onComplete: () => unlockToastEl.classList.add('hidden'),
+          });
+        },
+      }
+    );
+  }
 
   syncOptionsUI();
 
@@ -498,10 +711,23 @@ export function createDraftAndHudUI(callbacks = {}) {
     setOverdriveButtonLoop,
     setRallyAssist,
     setAudioMuted,
+    setMusicEnabled,
     setHaptics,
     openPause,
     closePause,
     isPauseOpen: () => pauseOpen,
+    bindUnlockManager,
+    renderCrownAndDecreeControls,
+    getSelectedCrown: () => selectedCrownId,
+    setSelectedCrown,
+    getActiveDecrees: () => [...activeDecrees],
+    toggleDecree,
+    clearDecrees,
+    openDecrees,
+    closeDecrees,
+    isDecreesOpen: () => decreesOpen,
+    updateCrownDecreeHud,
+    showUnlockToast,
     openDraft,
     updatePacingHud,
     updateBossHud,

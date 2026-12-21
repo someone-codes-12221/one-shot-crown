@@ -318,7 +318,9 @@ export const MUTATIONS = [
         ctx.mutState.siphonCount = (ctx.mutState.siphonCount || 0) + 1;
         if (ctx.mutState.siphonCount >= 5) {
           ctx.mutState.siphonCount = 0;
-          if (ctx.player.hp < ctx.player.maxHp) {
+          if (ctx.player.crownId === 'glass') {
+            ctx.addScore?.(500);
+          } else if (ctx.player.hp < ctx.player.maxHp) {
             ctx.player.hp = Math.min(ctx.player.maxHp, ctx.player.hp + 1);
           }
           ctx.mutationFx.spawnShockRing(ctx.player.x, ctx.player.y, 76, 0x4ADE80);
@@ -438,10 +440,10 @@ export function createMutationManager(hookBus) {
     return 'ACTV';
   }
 
-  function rollDraftCards(roomNum, rngNext = Math.random) {
+  function rollDraftCards(roomNum, rngNext = Math.random, maxCards = 3) {
     const pool = MUTATIONS.filter((m) => !hasMutation(m.id));
     if (pool.length === 0) {
-      return OVERDRIVE_BOOSTS.slice();
+      return OVERDRIVE_BOOSTS.slice(0, maxCards);
     }
 
     const picked = [];
@@ -457,7 +459,7 @@ export function createMutationManager(hookBus) {
       }
     }
 
-    while (picked.length < 3 && available.length > 0) {
+    while (picked.length < maxCards && available.length > 0) {
       // Cursed cards can appear from Room 2 onward at ~18% slot chance
       const allowCursed = roomNum >= 2;
       const nonCursed = available.filter((m) => m.rarity !== 'CURSED');

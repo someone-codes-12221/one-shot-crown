@@ -342,7 +342,7 @@ export function createPlayerRig() {
   upperBody.addChild(chassis);
   upperBody.addChild(visorSlit);
 
-  // 4. Crown Halo (3 sharp #F5B841 micro-chevrons behind rear collar)
+  // 4. Crown Halo (3 sharp micro-chevrons behind rear collar)
   const crownHalo = new PIXI.Container();
   const chevrons = [];
   for (let i = 0; i < 3; i++) {
@@ -352,6 +352,11 @@ export function createPlayerRig() {
     chevrons.push(chev);
   }
   upperBody.addChild(crownHalo);
+
+  // Armored Ram Wedge (Heavy Crown 0.22s Snap-Grapple Ram Window)
+  const armoredRamGfx = new PIXI.Graphics();
+  armoredRamGfx.visible = false;
+  upperBody.addChild(armoredRamGfx);
 
   // 5. Exterior Twin-Prong Railgun + Flank Parry Blade (Zero center clipping)
   const weaponGroup = new PIXI.Container();
@@ -566,6 +571,64 @@ export function createPlayerRig() {
       .stroke({ width: 1.2, color: tierColor, alpha: 0.9 * fade });
   }
 
+  let activeCrownId = 'iron';
+
+  function setCrownTheme(crownId, crownDef) {
+    activeCrownId = crownId || 'iron';
+    const haloCol = crownDef?.haloColor ?? COLORS.coreAccent;
+    const accentCol = crownDef?.haloAccent ?? COLORS.playerArmor;
+    for (const chev of chevrons) {
+      chev.clear();
+      chev
+        .poly([5, 0, -3, -3.8, -1, 0, -3, 3.8])
+        .fill({ color: haloCol })
+        .stroke({ width: 0.7, color: accentCol, alpha: 0.6 });
+    }
+    chamberBullet.clear();
+    if (activeCrownId === 'twin') {
+      chamberBullet
+        .poly([22.5, -2.6, 18.5, -4.8, 14.5, -2.6, 18.5, -0.4])
+        .fill({ color: COLORS.playerArmor })
+        .stroke({ width: 0.9, color: haloCol });
+      chamberBullet
+        .poly([22.5, 2.6, 18.5, 0.4, 14.5, 2.6, 18.5, 4.8])
+        .fill({ color: COLORS.playerArmor })
+        .stroke({ width: 0.9, color: haloCol });
+    } else if (activeCrownId === 'heavy') {
+      chamberBullet
+        .circle(19, 0, 4.5)
+        .fill({ color: haloCol })
+        .stroke({ width: 1.2, color: accentCol });
+    } else if (activeCrownId === 'glass') {
+      chamberBullet
+        .poly([24, 0, 19, -3.2, 14, 0, 19, 3.2])
+        .fill({ color: accentCol })
+        .stroke({ width: 1.1, color: haloCol });
+    } else {
+      chamberBullet
+        .poly([23.5, 0, 19, -2.8, 14.5, 0, 19, 2.8])
+        .fill({ color: COLORS.playerArmor })
+        .stroke({ width: 1, color: COLORS.coreAccent });
+    }
+  }
+
+  function setArmoredRam(active, timer) {
+    if (!active) {
+      armoredRamGfx.visible = false;
+      return;
+    }
+    armoredRamGfx.visible = true;
+    armoredRamGfx.clear();
+    const pulse = 0.75 + Math.sin((timer || 0) * 45) * 0.25;
+    armoredRamGfx
+      .circle(0, 0, 23)
+      .stroke({ width: 2.4, color: 0xFDE68A, alpha: 0.85 * pulse });
+    armoredRamGfx
+      .poly([28, 0, 10, -17, 15, 0, 10, 17])
+      .fill({ color: 0xF59E0B, alpha: 0.32 * pulse })
+      .stroke({ width: 1.8, color: 0xFFFBEB, alpha: 0.95 * pulse });
+  }
+
   return {
     root,
     upperBody,
@@ -576,6 +639,8 @@ export function createPlayerRig() {
     crownHalo,
     chevrons,
     drawRings,
+    setCrownTheme,
+    setArmoredRam,
     updateWeaponMorph,
     renderCloak,
     renderTether,

@@ -43,16 +43,20 @@ export function createArbiterBoss(rig) {
     rig,
   };
 
-  function spawn(loopCount = 1) {
+  function spawn(loopCount = 1, activeDecrees = [], crownDef = null) {
+    const hasHaste = activeDecrees.includes('haste');
+    const hasSovereign = activeDecrees.includes('sovereign');
     boss.active = true;
     boss.alive = true;
     boss.loopCount = loopCount;
+    boss.crownPostureMult = crownDef?.bossPostureMult ?? 1.0;
+    boss.feintDurationOverride = hasSovereign ? 0.30 : BOSS_CONFIG.feintDuration;
     boss.x = ARENA_WIDTH * 0.5;
     boss.y = BOSS_CONFIG.baseY;
-    boss.vx = BOSS_CONFIG.glideSpeed * Math.min(1.28, 1 + (loopCount - 1) * 0.08);
+    boss.vx = BOSS_CONFIG.glideSpeed * Math.min(1.28, 1 + (loopCount - 1) * 0.08) * (hasHaste ? 1.18 : 1.0);
     boss.vy = 0;
     boss.phase = 1;
-    boss.maxPosture = BOSS_CONFIG.maxPosture + Math.min(1.5, (loopCount - 1) * 0.5);
+    boss.maxPosture = BOSS_CONFIG.maxPosture + Math.min(1.5, (loopCount - 1) * 0.5) + (hasSovereign ? 0.5 : 0);
     boss.posture = boss.maxPosture;
     boss.rallyCount = 0;
     boss.hitCooldown = 0;
@@ -67,6 +71,7 @@ export function createArbiterBoss(rig) {
     boss.bankTelegraphPts = null;
     boss.feintTimer = 0;
     boss.feintUsedThisRally = false;
+    boss.feintBulletCtrl = null;
     boss.blinkCooldown = 0;
     boss.returnsSinceBlink = 0;
     boss.crownRelicActive = false;
@@ -167,6 +172,7 @@ export function createArbiterBoss(rig) {
     if (boss.rallyCount >= 1 || b.wasParriedThisFlight) {
       dmg = b.tier >= 3 ? 1.6 : 1.2;
     }
+    dmg *= (boss.crownPostureMult ?? 1.0);
 
     const canBreak = (boss.rallyCount >= 1 || b.wasParriedThisFlight) && boss.posture - dmg <= 0;
 
@@ -198,7 +204,8 @@ export function createArbiterBoss(rig) {
     // Phase 2 Catch Feint (~40% chance when rallyCount >= 2, max once/rally)
     if (boss.phase >= 2 && boss.rallyCount >= 2 && !boss.feintUsedThisRally && Math.random() < 0.40) {
       boss.feintUsedThisRally = true;
-      boss.feintTimer = BOSS_CONFIG.feintDuration;
+      boss.feintTimer = boss.feintDurationOverride ?? BOSS_CONFIG.feintDuration;
+      boss.feintBulletCtrl = bulletCtrl;
       boss.pendingFeintSpeed = computeReturnSpeed();
       boss.pendingFeintAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
       b.capturedBy = boss;
@@ -256,12 +263,14 @@ export function createArbiterBoss(rig) {
     // Catch Feint hold
     if (boss.feintTimer > 0) {
       boss.feintTimer = Math.max(0, boss.feintTimer - dt);
-      bulletCtrl.state.x = boss.x;
-      bulletCtrl.state.y = boss.y;
+      const feintCtrl = boss.feintBulletCtrl || bulletCtrl;
+      feintCtrl.state.x = boss.x;
+      feintCtrl.state.y = boss.y;
       if (boss.feintTimer === 0) {
         const angle = Math.atan2(player.y - boss.y, player.x - boss.x);
-        bulletCtrl.redirectHostile(angle, boss.pendingFeintSpeed);
+        feintCtrl.redirectHostile(angle, boss.pendingFeintSpeed || computeReturnSpeed());
         rig.triggerSlash(angle);
+        boss.feintBulletCtrl = null;
         tryBlinkPhase3(player, callbacks);
       }
     }

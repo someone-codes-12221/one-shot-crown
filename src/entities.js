@@ -27,6 +27,10 @@ export function createPlayer(rig, dustPool) {
     facingAngle: -Math.PI / 2,
     hp: PLAYER_CONFIG.maxHp,
     maxHp: PLAYER_CONFIG.maxHp,
+    crownId: 'iron',
+    grappleArmorTimer: 0,
+    grappleArmorCd: 0,
+    wasGrappling: false,
     invulnTimer: 0,
     godMode: false,
     alive: true,
@@ -45,6 +49,7 @@ export function createPlayer(rig, dustPool) {
     parryChain: 0,
     bestParryChain: 0,
     slashTimer: 0,
+    slashCount: 0,
     slashAngle: -Math.PI / 2,
     swingDir: 1,
     slashHitFlash: false,
@@ -76,13 +81,22 @@ export function createPlayer(rig, dustPool) {
     player.slashTimer = 0;
   }
 
-  function resetRun() {
+  function resetRun(crownDef = null, activeDecrees = []) {
+    const cId = crownDef?.id || 'iron';
+    const hasFragility = activeDecrees.includes('fragility');
+    const baseMaxHp = crownDef?.maxHp ?? PLAYER_CONFIG.maxHp;
+    const finalMaxHp = hasFragility ? Math.max(1, baseMaxHp - 1) : baseMaxHp;
+
     player.x = startX;
     player.y = startY;
     player.vx = 0;
     player.vy = 0;
-    player.hp = PLAYER_CONFIG.maxHp;
-    player.maxHp = PLAYER_CONFIG.maxHp;
+    player.crownId = cId;
+    player.hp = finalMaxHp;
+    player.maxHp = finalMaxHp;
+    player.grappleArmorTimer = 0;
+    player.grappleArmorCd = 0;
+    player.wasGrappling = false;
     player.parryScale = 1.0;
     player.moveSpeedMult = 1.0;
     player.invulnTimer = 0;
@@ -102,6 +116,8 @@ export function createPlayer(rig, dustPool) {
     rig.root.visible = true;
     rig.root.alpha = 1;
     rig.cloakGfx.visible = true;
+    rig.setCrownTheme(cId, crownDef);
+    rig.setArmoredRam(false, 0);
     for (let i = 0; i < PLAYER_CONFIG.cloakNodes; i++) {
       cloakNodes[i].x = startX;
       cloakNodes[i].y = startY + i * PLAYER_CONFIG.cloakSpacing;
@@ -109,7 +125,7 @@ export function createPlayer(rig, dustPool) {
   }
 
   function takeDamage() {
-    if (!player.alive || player.invulnTimer > 0 || player.godMode) return false;
+    if (!player.alive || player.invulnTimer > 0 || player.godMode || player.grappleArmorTimer > 0) return false;
     player.hp = Math.max(0, player.hp - 1);
     player.invulnTimer = PLAYER_CONFIG.invulnDuration;
     if (player.hp <= 0) {
@@ -126,6 +142,7 @@ export function createPlayer(rig, dustPool) {
     if (player.parryCooldownTimer > 0) return false;
     player.parryActiveTimer = PARRY_CONFIG.activeWindow;
     player.parryAlreadyHit = false;
+    player.slashCount += 1;
     player.slashTimer = PARRY_CONFIG.slashDuration;
     player.slashAngle = angle;
     player.swingDir *= -1;
@@ -171,8 +188,29 @@ export function createPlayer(rig, dustPool) {
     }
   }
 
-  function update(input, bulletState, allSegments, dt, elapsed, dangerWarning, onWhiffCallback) {
+  function update(input, bulletsOrSingle, allSegments, dt, elapsed, dangerWarning, onWhiffCallback) {
     if (!player.alive) return;
+
+    const bulletsList = Array.isArray(bulletsOrSingle) ? bulletsOrSingle : [bulletsOrSingle];
+    let primaryRef = bulletsList[0];
+    let bestBulletDist = Infinity;
+    for (const b of bulletsList) {
+      if (b && b.active && !b.capturedBy) {
+        const d = Math.hypot(b.x - player.x, b.y - player.y);
+        if (d < bestBulletDist) {
+          bestBulletDist = d;
+          primaryRef = b;
+        }
+      }
+    }
+
+    if (player.grappleArmorTimer > 0) {
+      player.grappleArmorTimer = Math.max(0, player.grappleArmorTimer - dt);
+    }
+    if (player.grappleArmorCd > 0) {
+      player.grappleArmorCd = Math.max(0, player.grappleArmorCd - dt);
+    }
+    rig.setArmoredRam(player.grappleArmorTimer > 0, player.grappleArmorTimer);
 
     if (player.invulnTimer > 0) {
       player.invulnTimer = Math.max(0, player.invulnTimer - dt);
@@ -299,15 +337,15 @@ export function createPlayer(rig, dustPool) {
       chev.rotation = a + Math.PI;
     }
 
-    const tierColor = bulletState.active
-      ? bulletState.hostileToPlayer
+    const tierColor = primaryRef && primaryRef.active
+      ? primaryRef.hostileToPlayer
         ? COLORS.hostileOrange
-        : TIER_CONFIG[bulletState.tier].color
+        : TIER_CONFIG[primaryRef.tier].color
       : TIER_CONFIG[1].color;
-    const distToBullet = bulletState.active
-      ? Math.hypot(bulletState.x - player.x, bulletState.y - player.y)
+    const distToBullet = primaryRef && primaryRef.active
+      ? Math.hypot(primaryRef.x - player.x, primaryRef.y - player.y)
       : Infinity;
-    const parryReady = !player.isLoaded && bulletState.active && !bulletState.capturedBy &&
+    const parryReady = !player.isLoaded && primaryRef && primaryRef.active && !primaryRef.capturedBy &&
       distToBullet <= PARRY_CONFIG.catchRadius * player.parryScale;
 
     rig.updateWeaponMorph(
@@ -324,11 +362,11 @@ export function createPlayer(rig, dustPool) {
     updateCloak(dt);
     rig.renderCloak(cloakNodes, PLAYER_CONFIG.cloakWidths, tierColor);
     rig.renderTether(
-      yankHeld && bulletState.active && !bulletState.capturedBy,
+      yankHeld && primaryRef && primaryRef.active && !primaryRef.capturedBy,
       visX,
       visY,
-      bulletState.x,
-      bulletState.y,
+      primaryRef ? primaryRef.x : visX,
+      primaryRef ? primaryRef.y : visY,
       elapsed,
       tierColor
     );
@@ -362,11 +400,16 @@ export function createBullet(rig, sparkPool) {
     isPrimary: true,
     active: false,
     tier: 1,
+    startTier: 1,
+    baseRadius: BULLET_CONFIG.radius,
+    speedMult: 1.0,
+    crownId: 'iron',
     snowballStacks: 0,
     radiusScale: 1.0,
     wasParriedThisFlight: false,
     hostileToPlayer: false,
     hostileBounces: 0,
+    volatileBounces: 0,
     capturedBy: null,
     x: 0,
     y: 0,
@@ -395,14 +438,24 @@ export function createBullet(rig, sparkPool) {
 
   function applyScale() {
     const baseScale = bullet.hostileToPlayer ? 1.15 : TIER_CONFIG[bullet.tier].scale;
-    rig.bodyRoot.scale.set(baseScale * bullet.radiusScale);
-    bullet.radius = BULLET_CONFIG.radius * bullet.radiusScale;
+    const crownRadiusRatio = bullet.baseRadius / BULLET_CONFIG.radius;
+    rig.bodyRoot.scale.set(baseScale * bullet.radiusScale * crownRadiusRatio);
+    bullet.radius = bullet.baseRadius * bullet.radiusScale;
+  }
+
+  function setCrownProfile(crownDef) {
+    bullet.crownId = crownDef?.id || 'iron';
+    bullet.baseRadius = crownDef?.bulletRadius ?? BULLET_CONFIG.radius;
+    bullet.speedMult = crownDef?.speedMult ?? 1.0;
+    bullet.startTier = crownDef?.startTier ?? 1;
+    bullet.radius = bullet.baseRadius * bullet.radiusScale;
+    applyScale();
   }
 
   function resetRoomModifiers() {
     bullet.snowballStacks = 0;
     bullet.radiusScale = 1.0;
-    bullet.radius = BULLET_CONFIG.radius;
+    bullet.radius = bullet.baseRadius;
     applyScale();
     if (!bullet.active) {
       rig.trailGfx.clear();
@@ -417,7 +470,7 @@ export function createBullet(rig, sparkPool) {
 
   function upgradeTier(newTier) {
     bullet.tier = Math.max(1, Math.min(3, newTier));
-    bullet.speed = TIER_CONFIG[bullet.tier].speed;
+    bullet.speed = TIER_CONFIG[bullet.tier].speed * bullet.speedMult;
     const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
     bullet.vx = (bullet.vx / vLen) * bullet.speed;
     bullet.vy = (bullet.vy / vLen) * bullet.speed;
@@ -427,12 +480,13 @@ export function createBullet(rig, sparkPool) {
 
   function fire(x, y, angle) {
     bullet.active = true;
-    bullet.tier = 1;
+    bullet.tier = bullet.startTier || 1;
     bullet.wasParriedThisFlight = false;
     bullet.hostileToPlayer = false;
     bullet.hostileBounces = 0;
+    bullet.volatileBounces = 0;
     bullet.capturedBy = null;
-    bullet.speed = TIER_CONFIG[1].speed;
+    bullet.speed = TIER_CONFIG[bullet.tier].speed * bullet.speedMult;
     bullet.x = x;
     bullet.y = y;
     bullet.vx = Math.cos(angle) * bullet.speed;
@@ -442,7 +496,7 @@ export function createBullet(rig, sparkPool) {
     bullet.squashTimer = 0;
     bullet.emberTimer = 0;
     bullet.trail = [{ x, y }, { x, y }];
-    rig.setAppearance(1, false);
+    rig.setAppearance(bullet.tier, false);
     applyScale();
     rig.bodyRoot.visible = true;
     rig.trailGfx.visible = true;
@@ -452,9 +506,10 @@ export function createBullet(rig, sparkPool) {
     bullet.wasParriedThisFlight = true;
     bullet.hostileToPlayer = false;
     bullet.hostileBounces = 0;
+    bullet.volatileBounces = 0;
     bullet.capturedBy = null;
     bullet.tier = Math.max(1, Math.min(3, newTier));
-    bullet.speed = overrideSpeed ?? TIER_CONFIG[bullet.tier].speed;
+    bullet.speed = (overrideSpeed ?? TIER_CONFIG[bullet.tier].speed) * bullet.speedMult;
     bullet.vx = Math.cos(angle) * bullet.speed;
     bullet.vy = Math.sin(angle) * bullet.speed;
     bullet.parryGraceTimer = PARRY_CONFIG.graceTimer;
@@ -499,12 +554,20 @@ export function createBullet(rig, sparkPool) {
   function coolHostileToSafe() {
     bullet.hostileToPlayer = false;
     bullet.hostileBounces = 0;
-    bullet.tier = 1;
-    bullet.speed = TIER_CONFIG[1].speed;
+    bullet.volatileBounces = 0;
+    bullet.tier = bullet.startTier || 1;
+    bullet.speed = TIER_CONFIG[bullet.tier].speed * bullet.speedMult;
     const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
     bullet.vx = (bullet.vx / vLen) * bullet.speed;
     bullet.vy = (bullet.vy / vLen) * bullet.speed;
-    rig.setAppearance(1, false);
+    rig.setAppearance(bullet.tier, false);
+    applyScale();
+  }
+
+  function markVolatileHostile() {
+    bullet.hostileToPlayer = true;
+    bullet.hostileBounces = 0;
+    rig.setAppearance(bullet.tier, true);
     applyScale();
   }
 
@@ -588,6 +651,7 @@ export function createBullet(rig, sparkPool) {
 
   return {
     state: bullet,
+    setCrownProfile,
     resetRoomModifiers,
     addSnowballStack,
     upgradeTier,
@@ -597,6 +661,7 @@ export function createBullet(rig, sparkPool) {
     captureByVex,
     releaseFromVex,
     coolHostileToSafe,
+    markVolatileHostile,
     triggerBounceSquash,
     recall,
     updateVisuals,
