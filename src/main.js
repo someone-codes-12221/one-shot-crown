@@ -66,6 +66,45 @@ import { DECREES, computeRunScoreMultiplier } from './decrees.js';
 
 const KILL_POINTS = { DART: 100, AEGIS: 180, LANCE: 180, VEX: 220 };
 
+let runtimeErrBar = null;
+function showRuntimeErrorBar(message) {
+  try {
+    if (!runtimeErrBar) {
+      runtimeErrBar = document.createElement('div');
+      runtimeErrBar.id = 'runtime-error-bar';
+      runtimeErrBar.style.cssText =
+        'position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:rgba(20,10,12,0.96);border:1px solid #E63946;color:#F4F4F0;font:11px/1.4 monospace;box-shadow:0 8px 24px rgba(0,0,0,0.7);';
+      const txt = document.createElement('span');
+      txt.id = 'runtime-error-text';
+      txt.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.textContent = 'DISMISS';
+      closeBtn.style.cssText =
+        'padding:4px 8px;background:#E63946;color:#0E1015;border:none;font:700 10px monospace;cursor:pointer;flex-shrink:0;';
+      closeBtn.addEventListener('click', () => {
+        if (runtimeErrBar) runtimeErrBar.style.display = 'none';
+      });
+      runtimeErrBar.appendChild(txt);
+      runtimeErrBar.appendChild(closeBtn);
+      document.body.appendChild(runtimeErrBar);
+    }
+    const textEl = document.getElementById('runtime-error-text');
+    if (textEl) textEl.textContent = `ERR: ${message}`;
+    runtimeErrBar.style.display = 'flex';
+  } catch {
+    // Ignore DOM fallback errors
+  }
+}
+
+window.addEventListener('error', (event) => {
+  showRuntimeErrorBar(event?.message || 'Uncaught script error');
+});
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event?.reason;
+  showRuntimeErrorBar(reason?.message || String(reason || 'Unhandled promise rejection'));
+});
+
 function showBootError(container, err) {
   console.error('ONE-SHOT CROWN bootstrap failed:', err);
   if (!container) return;
@@ -247,7 +286,11 @@ async function bootstrap() {
         music.setMuffled(paused || gameState === 'DRAFT' || dbg.isOpen());
       },
       onStartRun: (isDaily) => {
-        music.unlock();
+        try {
+          Promise.resolve(music.unlock()).catch(() => {});
+        } catch {
+          // Non-blocking audio unlock
+        }
         startNewRun(isDaily);
       },
       onRestart: () => startNewRun(rng.isDaily()),
@@ -258,7 +301,11 @@ async function bootstrap() {
     ui.bindUnlockManager(recordsMgr);
     music.setEnabled(ui.settings.musicEnabled);
     const unlockMusicOnce = () => {
-      music.unlock();
+      try {
+        Promise.resolve(music.unlock()).catch(() => {});
+      } catch {
+        // Non-blocking audio unlock
+      }
     };
     window.addEventListener('pointerdown', unlockMusicOnce, { once: true });
     window.addEventListener('keydown', unlockMusicOnce, { once: true });
@@ -298,16 +345,35 @@ async function bootstrap() {
 
     // Esc toggles Pause/Options ONLY when Debug Console is closed
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' && !dbg.isOpen()) {
+      if (dbg.isOpen()) return;
+      if (e.code === 'Escape') {
+        if (ui.isDecreesOpen()) {
+          ui.closeDecrees();
+          return;
+        }
         if (ui.isRecordsOpen()) {
           ui.closeRecords();
+          return;
+        }
+        if (ui.isPauseOpen()) {
+          ui.closePause();
           return;
         }
         if (gameState === 'GAME_OVER' || gameState === 'VICTORY' || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE') {
           return;
         }
-        if (ui.isPauseOpen()) ui.closePause();
-        else ui.openPause();
+        ui.openPause();
+      } else if ((e.code === 'Space' || e.code === 'Enter') && gameState === 'TITLE') {
+        if (ui.isPauseOpen() || ui.isRecordsOpen() || ui.isDecreesOpen()) return;
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'BUTTON' && e.code === 'Enter') return; // let focused button click handle Enter
+        e.preventDefault();
+        try {
+          Promise.resolve(music.unlock()).catch(() => {});
+        } catch {
+          // Non-blocking
+        }
+        startNewRun(false);
       }
     });
 

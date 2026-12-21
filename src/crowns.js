@@ -1,4 +1,4 @@
-import { CONFIG } from './config.js';
+import { BULLET_CONFIG } from './config.js';
 
 export const CROWNS = {
   iron: {
@@ -14,7 +14,7 @@ export const CROWNS = {
     scoreMult: 1.0,
     maxHp: 3,
     bulletCount: 1,
-    bulletRadius: CONFIG.BULLET_RADIUS,
+    bulletRadius: BULLET_CONFIG.radius,
     speedMult: 1.0,
     startTier: 1,
     bossPostureMult: 1.0,
@@ -75,7 +75,7 @@ export const CROWNS = {
     scoreMult: 1.5,
     maxHp: 1,
     bulletCount: 1,
-    bulletRadius: CONFIG.BULLET_RADIUS,
+    bulletRadius: BULLET_CONFIG.radius,
     speedMult: 1.0,
     startTier: 2,
     bossPostureMult: 1.0,

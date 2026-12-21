@@ -83,6 +83,7 @@ body {
 
 .hidden {
   display: none !important;
+  pointer-events: none !important;
 }
 
 .god-badge {
