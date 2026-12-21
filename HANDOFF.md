@@ -1,21 +1,19 @@
 # ONE-SHOT CROWN — Handoff (`HANDOFF.md`)
 
-## Current State: `v1.1.0` (Local Commit — Not Pushed)
-All Milestone 1–6 systems plus v1.1.0 **Starting Crowns**, **Cursed Decrees**, and **Adaptive Procedural OST** are implemented and verified.
+## Current State: `v1.2.0` (Local Commit — Not Pushed)
+Area 1 Peak Polish & Synergy Edition is complete and verified locally.
 
-### What Was Added in `v1.1.0`
-1. **4 Unlockable Starting Crowns (`src/crowns.js`):**
-   - `iron` (default), `twin` (Room 5 clear — dual simultaneous bullets & double-parry), `heavy` (6+ Parry Chain — wrecking ball + reverse Snap-Grapple with `0.22s` Armored Ram Window), `glass` (Room 10 Arbiter clear — 1 Max HP, fires Tier 2 Gold, zero healing).
-2. **5 Mix-and-Match Cursed Decrees (`src/decrees.js`):**
-   - `haste`, `scarcity`, `fragility`, `volatility`, `sovereign` (`+0.25x` Score Multiplier each; Standard Run only).
-3. **Adaptive Procedural OST (`src/music.js`):**
-   - Shared D-minor Crown Leitmotif across Title, Combat (+ Overdrive arp layer), Arbiter Boss (+ Phase 3 E-minor key change), Victory (D Major), and Draft/Pause lowpass muffle, with independent `MUSIC` toggle in Options.
-4. **Manual-Only GitHub Pages Workflow (`.github/workflows/deploy.yml`):**
-   - Triggered strictly via `workflow_dispatch` (never auto-deploys on push).
-5. **5 New Debug Console Commands (31 total):** `unlockall`, `lockall`, `crown`, `decree`, `music`.
+### What Was Added in `v1.2.0`
+1. **Bulletproof Tone.js Monotonic Scheduler (`src/audio.js`, `src/music.js`):** `WeakMap` `getSafeAudioTime` + per-voice sequence guard eliminates `Start time must be strictly greater than previous start time` errors.
+2. **360° Momentum Parry & Directional Ring Tick (`src/entities.js`, `src/physics.js`, `src/sprites.js`):** Smooth `player.moveAngle` heading with live inner-ring chevron tick and 35° Boss Rally Assist cone.
+3. **Glass Crown Overhaul (`src/crowns.js`):** `+15%` Speed & Parry Ring, `1.2x` T2 start, `1.15x` T3 speed, `62px` Crystalline Nova on primary kills, `1.35x` Boss posture damage, `1.75x` Score.
+4. **18 Mutations & 9 Auto-Fusing Duo Synergies (`src/mutations.js`, `src/synergies.js`):** Added `chrono_yank`, `ricochet_blade`, `magnetic_pin`, `echo_slash`, `volatile_core`, `orbit_sentinel` and 9 automatic Duo Synergies with GSAP fusion banner & gold HUD chips.
+5. **Earned Draft Rerolls & `SYNERGY READY` Badges (`src/ui.js`, `src/main.js`):** Flawless clears & Apex kills bank Rerolls (max 5); Draft cards completing a Duo highlight with `⚡ SYNERGY: <NAME>`.
+6. **Overcharge Gates, Fracture Pillars & Gilded Apex Enemies (`src/arenas.js`, `src/enemies.js`, `src/sprites.js`):** Gates in Rooms 4/6/8, shatterable Fracture Pillars in Rooms 5/7/9, and Gilded Apex variants in Rooms 6–9.
+7. **5 New Debug Console Commands (36 total):** `synergies`, `fuse`, `rerolls`, `apex`, `spawnprop`.
 
 ### Verification Run
-- `node --check` on all `src/*.js` files.
-- Verified zero PixiJS v7 syntax and strictly `./`-relative paths.
-- Validated `manifest.json` JSON.
+- `node --check` on all `src/*.js` files (`SYNTAX_OK`).
+- ES module import/export audit (`IMPORT_AUDIT_ISSUES: 0`) & DOM ID audit (`DOM_AUDIT_DONE`).
+- Zero PixiJS v7 syntax (`PIXI_V8_OK`) & valid `manifest.json` (`MANIFEST_OK`).
 - **Note:** Committed locally on `main`; `git push` was intentionally NOT run.

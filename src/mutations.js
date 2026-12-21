@@ -1,5 +1,6 @@
 import { COLORS, TIER_CONFIG, BULLET_CONFIG } from './config.js';
 import { ENEMY_TYPES } from './enemies.js';
+import { getActiveSynergies, checkNewSynergies } from './synergies.js';
 
 export const MUTATIONS = [
   {
@@ -110,7 +111,12 @@ export const MUTATIONS = [
         ctx.teleportPlayerSafe(ctx.bullet.x, ctx.bullet.y);
         ctx.mutationFx.spawnBlinkAfterimages(oldX, oldY, ctx.player.x, ctx.player.y);
         ctx.player.invulnTimer = Math.max(ctx.player.invulnTimer, 0.25);
-        ctx.mutState.blinkCd = 3.0;
+        const hasPhantomStep = ctx.hasSynergy?.('phantom_step');
+        ctx.mutState.blinkCd = hasPhantomStep ? 1.9 : 3.0;
+        if (hasPhantomStep) {
+          ctx.mutationFx.spawnPhantomStepCut(oldX, oldY, ctx.player.x, ctx.player.y);
+          ctx.sliceEnemiesAlongSegment?.(oldX, oldY, ctx.player.x, ctx.player.y, 18);
+        }
         ctx.audio.playBlinkSwap();
       },
     },
@@ -172,13 +178,20 @@ export const MUTATIONS = [
         ctx.mutState.ampBounces = 0;
       },
       onBounce(ctx) {
-        if (!ctx.bullet?.isPrimary || ctx.bullet.hostileToPlayer || ctx.bullet.tier !== 1) return;
+        if (!ctx.bullet?.isPrimary || ctx.bullet.hostileToPlayer) return;
+        const hasReactor = ctx.hasSynergy?.('chain_reactor');
+        if (ctx.bullet.tier !== 1 && !hasReactor) return;
         ctx.mutState.ampBounces = (ctx.mutState.ampBounces || 0) + 1;
         if (ctx.mutState.ampBounces >= 4) {
           ctx.mutState.ampBounces = 0;
-          ctx.bulletCtrl.upgradeTier(2);
-          ctx.sparks.spawnBurst(ctx.bullet.x, ctx.bullet.y, 0, -1, 14, COLORS.tier2, Math.PI * 2);
-          ctx.audio.playParry(2, 1);
+          if (ctx.bullet.tier === 1) {
+            ctx.bulletCtrl.upgradeTier(2);
+            ctx.sparks.spawnBurst(ctx.bullet.x, ctx.bullet.y, 0, -1, 14, COLORS.tier2, Math.PI * 2);
+            ctx.audio.playParry(2, 1);
+          }
+          if (hasReactor) {
+            ctx.triggerChainReactorBlast?.(ctx.bullet.x, ctx.bullet.y);
+          }
         }
       },
     },
@@ -315,7 +328,12 @@ export const MUTATIONS = [
       },
       onParry(ctx) {
         if (!ctx.parrySuccess) return;
-        ctx.mutState.siphonCount = (ctx.mutState.siphonCount || 0) + 1;
+        const hasChronoSiphon = ctx.hasSynergy?.('chrono_siphon') && ctx.mutState.chronoActive;
+        const inc = hasChronoSiphon ? 2 : 1;
+        ctx.mutState.siphonCount = (ctx.mutState.siphonCount || 0) + inc;
+        if (hasChronoSiphon) {
+          ctx.mutState.chronoGauge = Math.min(1.1, (ctx.mutState.chronoGauge ?? 1.1) + 1.1 * 0.45);
+        }
         if (ctx.mutState.siphonCount >= 5) {
           ctx.mutState.siphonCount = 0;
           if (ctx.player.crownId === 'glass') {
@@ -351,6 +369,148 @@ export const MUTATIONS = [
           COLORS.tier3,
           1.4
         );
+      },
+    },
+  },
+  {
+    id: 'chrono_yank',
+    name: 'CHRONO YANK',
+    rarity: 'RARE',
+    hookTag: 'ON YANK',
+    color: '#67E8F9',
+    desc: 'Holding Magnetic Yank dilates time (0.56x) using a 1.1s stamina gauge that recharges over 1.5s.',
+    iconSvg: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#67E8F9" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/></svg>',
+    hooks: {
+      onRoomStart(ctx) {
+        ctx.mutState.chronoGauge = 1.1;
+        ctx.mutState.chronoActive = false;
+      },
+      onReset(ctx) {
+        ctx.mutState.chronoGauge = 1.1;
+        ctx.mutState.chronoActive = false;
+      },
+      onYank(ctx) {
+        if ((ctx.mutState.chronoGauge ?? 1.1) > 0.02) {
+          ctx.mutState.chronoActive = true;
+          ctx.mutState.chronoGauge = Math.max(0, (ctx.mutState.chronoGauge ?? 1.1) - ctx.rawDt);
+        } else {
+          ctx.mutState.chronoActive = false;
+        }
+      },
+      onTick(ctx) {
+        if (!ctx.isYanking) {
+          ctx.mutState.chronoActive = false;
+          ctx.mutState.chronoGauge = Math.min(1.1, (ctx.mutState.chronoGauge ?? 1.1) + (1.1 / 1.5) * ctx.rawDt);
+        }
+      },
+    },
+  },
+  {
+    id: 'ricochet_blade',
+    name: 'PARRY DASH',
+    rarity: 'COMMON',
+    hookTag: 'ON PARRY',
+    color: '#FDE047',
+    desc: 'Parrying bursts you 82px along your move vector with 0.18s i-frames, slicing Darts & Lances.',
+    iconSvg: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#FDE047" stroke-width="2"><path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 5v14"/></svg>',
+    hooks: {
+      onRoomStart(ctx) {
+        ctx.mutState.parryDashCd = 0;
+      },
+      onReset(ctx) {
+        ctx.mutState.parryDashCd = 0;
+      },
+      onTick(ctx) {
+        if ((ctx.mutState.parryDashCd || 0) > 0) {
+          ctx.mutState.parryDashCd = Math.max(0, ctx.mutState.parryDashCd - ctx.dt);
+        }
+      },
+      onParry(ctx) {
+        if (!ctx.parrySuccess || (ctx.mutState.parryDashCd || 0) > 0) return;
+        ctx.mutState.parryDashCd = 0.35;
+        ctx.triggerParryDash?.();
+      },
+    },
+  },
+  {
+    id: 'magnetic_pin',
+    name: 'WALL MAGNET',
+    rarity: 'COMMON',
+    hookTag: 'ON BOUNCE',
+    color: '#C084FC',
+    desc: 'Every 2nd wall/reflector bounce bends your rebound up to 24° toward the nearest enemy within 340px.',
+    iconSvg: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#C084FC" stroke-width="2"><path d="M6 4v7a6 6 0 0 0 12 0V4"/><line x1="6" y1="8" x2="9" y2="8"/><line x1="15" y1="8" x2="18" y2="8"/></svg>',
+    hooks: {
+      onRoomStart(ctx) {
+        ctx.mutState.magBounceCount = 0;
+      },
+      onReset(ctx) {
+        ctx.mutState.magBounceCount = 0;
+      },
+      onBounce(ctx) {
+        if (!ctx.bullet?.isPrimary || ctx.bullet.hostileToPlayer) return;
+        const isCrimson = ctx.hasSynergy?.('crimson_seeker');
+        ctx.mutState.magBounceCount = (ctx.mutState.magBounceCount || 0) + 1;
+        if (isCrimson || ctx.mutState.magBounceCount % 2 === 0) {
+          ctx.bendBounceTowardEnemy?.(ctx.bullet, isCrimson ? COLORS.tier3 : 0xC084FC);
+        }
+      },
+    },
+  },
+  {
+    id: 'echo_slash',
+    name: 'ECHO SLASH',
+    rarity: 'RARE',
+    hookTag: 'ON PARRY',
+    color: '#F472B6',
+    desc: 'Parrying launches a 110px-wide razor crescent wave 250px forward, slicing fragile foes.',
+    iconSvg: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#F472B6" stroke-width="2"><path d="M5 17c5-2 9-6 11-11 2 6 0 11-5 14-2 1-4 1-6-3z"/></svg>',
+    hooks: {
+      onParry(ctx) {
+        if (!ctx.parrySuccess) return;
+        const hasRailwave = ctx.hasSynergy?.('railwave_overdrive');
+        const angle = ctx.redirectAngle ?? ctx.player.moveAngle;
+        ctx.mutationFx.spawnEchoSlash(
+          ctx.player.x + Math.cos(angle) * 26,
+          ctx.player.y + Math.sin(angle) * 26,
+          angle,
+          hasRailwave
+        );
+        ctx.audio.playEchoSlash();
+      },
+    },
+  },
+  {
+    id: 'volatile_core',
+    name: 'BLOODLUST CORE',
+    rarity: 'CURSED',
+    hookTag: 'ON KILL',
+    color: '#EF4444',
+    desc: 'Kills grant +10% bullet speed (max +30%/room) & +30% kill score, but enemies move +12% faster in flight.',
+    iconSvg: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#EF4444" stroke-width="2"><polygon points="12,3 20,12 12,21 4,12"/><circle cx="12" cy="12" r="3" fill="#EF4444"/></svg>',
+    hooks: {
+      onRoomStart(ctx) {
+        ctx.mutState.bloodlustStacks = 0;
+      },
+      onReset(ctx) {
+        ctx.mutState.bloodlustStacks = 0;
+      },
+      onKill(ctx) {
+        ctx.mutState.bloodlustStacks = Math.min(3, (ctx.mutState.bloodlustStacks || 0) + 1);
+      },
+    },
+  },
+  {
+    id: 'orbit_sentinel',
+    name: 'CROWN ORBITAL',
+    rarity: 'RARE',
+    hookTag: 'ON TICK',
+    color: '#34D399',
+    desc: '2 razor emerald blades orbit your flying bullet (r=25px), shredding Darts, Lances & Vex along its flanks.',
+    iconSvg: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#34D399" stroke-width="2"><circle cx="12" cy="12" r="3" fill="#34D399"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-35 12 12)"/></svg>',
+    hooks: {
+      onTick(ctx) {
+        // Rendered & evaluated in main tick across active primaryBullets[]
       },
     },
   },
@@ -390,18 +550,36 @@ export const MUTATION_BY_ID = Object.fromEntries(MUTATIONS.map((m) => [m.id, m])
 
 export function createMutationManager(hookBus) {
   const ownedIds = [];
+  const activeSynergyIds = [];
   const mutState = {};
 
   function hasMutation(id) {
     return ownedIds.includes(id);
   }
 
+  function hasSynergy(id) {
+    return activeSynergyIds.includes(id);
+  }
+
+  function syncSynergies() {
+    const newlyFused = checkNewSynergies(ownedIds, activeSynergyIds);
+    for (const s of newlyFused) {
+      activeSynergyIds.push(s.id);
+    }
+    const validNow = new Set(getActiveSynergies(ownedIds).map((s) => s.id));
+    for (let i = activeSynergyIds.length - 1; i >= 0; i--) {
+      if (!validNow.has(activeSynergyIds[i])) activeSynergyIds.splice(i, 1);
+    }
+    return newlyFused;
+  }
+
   function grantMutation(id) {
     const mut = MUTATION_BY_ID[id];
-    if (!mut || hasMutation(id)) return false;
+    if (!mut || hasMutation(id)) return { granted: false, newSynergies: [] };
     ownedIds.push(id);
     hookBus.registerMutationHooks(mut);
-    return true;
+    const newSynergies = syncSynergies();
+    return { granted: true, newSynergies };
   }
 
   function removeMutation(id) {
@@ -409,11 +587,13 @@ export function createMutationManager(hookBus) {
     if (idx === -1) return false;
     ownedIds.splice(idx, 1);
     hookBus.unregisterMutationHooks(id);
+    syncSynergies();
     return true;
   }
 
   function clearAll() {
     ownedIds.length = 0;
+    activeSynergyIds.length = 0;
     for (const k of Object.keys(mutState)) {
       delete mutState[k];
     }
@@ -422,6 +602,10 @@ export function createMutationManager(hookBus) {
 
   function getOwnedList() {
     return ownedIds.map((id) => MUTATION_BY_ID[id]).filter(Boolean);
+  }
+
+  function getActiveSynergyList() {
+    return getActiveSynergies(ownedIds);
   }
 
   function getStatusBadge(id, bullet) {
@@ -435,19 +619,28 @@ export function createMutationManager(hookBus) {
       const cd = mutState.blinkCd || 0;
       return cd > 0 ? `${cd.toFixed(1)}s` : 'READY';
     }
+    if (id === 'chrono_yank') {
+      const pct = Math.round(((mutState.chronoGauge ?? 1.1) / 1.1) * 100);
+      return `${pct}%`;
+    }
+    if (id === 'volatile_core') {
+      return `+${(mutState.bloodlustStacks || 0) * 10}%`;
+    }
     if (id === 'overclocked_ring') return '+25%';
     if (id === 'cursed_crown') return 'T3';
     return 'ACTV';
   }
 
-  function rollDraftCards(roomNum, rngNext = Math.random, maxCards = 3) {
-    const pool = MUTATIONS.filter((m) => !hasMutation(m.id));
-    if (pool.length === 0) {
+  function rollDraftCards(roomNum, rngNext = Math.random, maxCards = 3, excludeIds = []) {
+    const allUnowned = MUTATIONS.filter((m) => !hasMutation(m.id));
+    if (allUnowned.length === 0) {
       return OVERDRIVE_BOOSTS.slice(0, maxCards);
     }
 
+    const exclSet = new Set(excludeIds);
+    const nonExcluded = allUnowned.filter((m) => !exclSet.has(m.id));
+    const available = (nonExcluded.length >= maxCards ? nonExcluded : allUnowned).slice();
     const picked = [];
-    const available = pool.slice();
 
     // Room 5 (Elite): guarantee at least 1 RARE if available
     if (roomNum === 5) {
@@ -480,11 +673,14 @@ export function createMutationManager(hookBus) {
 
   return {
     mutState,
+    ownedIds,
     hasMutation,
+    hasSynergy,
     grantMutation,
     removeMutation,
     clearAll,
     getOwnedList,
+    getActiveSynergyList,
     getStatusBadge,
     rollDraftCards,
   };

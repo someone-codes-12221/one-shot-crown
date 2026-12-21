@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#08090C" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>ONE-SHOT CROWN // v1.1.0</title>
+  <title>ONE-SHOT CROWN // v1.2.0</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E1015'/%3E%3Cpolygon points='4,24 6,10 12,16 16,6 20,16 26,10 28,24' fill='%23F5B841'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./style.css" />
@@ -27,7 +27,7 @@
     <aside class="sidebar sidebar-left" aria-label="Game Status">
       <div class="panel-header">
         <div class="brand-tag">MATTE TACTICAL // CROWN &amp; DECREE <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
-        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.1.0</span></h1>
+        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.2.0</span></h1>
       </div>
 
       <div class="panel-section">
@@ -77,6 +77,10 @@
           <span class="metric-key">ORDNANCE</span>
           <span id="desktop-tier-badge" class="tier-badge tier-1">TIER 1</span>
         </div>
+        <div class="metric-row">
+          <span class="metric-key">REROLLS</span>
+          <span id="desktop-rerolls" class="metric-val reroll-pill">&#8635; 0</span>
+        </div>
         <div class="tier-bar-track" aria-hidden="true">
           <div id="desktop-tier-fill" class="tier-bar-fill tier-1"></div>
         </div>
@@ -90,7 +94,7 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">ARENA 540×960 // v1.1.0</div>
+        <div class="arena-spec">ARENA 540×960 // v1.2.0</div>
       </div>
     </aside>
 
@@ -117,6 +121,7 @@
             <span id="mobile-parry-chain" class="mobile-val chain-val">x0</span>
           </div>
           <div class="mobile-hud-actions">
+            <span id="mobile-rerolls" class="mobile-reroll-pill">&#8635;0</span>
             <span id="mobile-pacing-tag" class="mobile-pacing-tag">D:R02</span>
             <button id="mobile-pause-btn" class="hud-btn" type="button" aria-label="Pause Options">&#9881;</button>
           </div>
@@ -132,6 +137,12 @@
         <div id="unlock-toast" class="unlock-toast hidden" aria-live="polite">
           <div class="unlock-toast-eyebrow">FEAT UNLOCKED</div>
           <div id="unlock-toast-name" class="unlock-toast-name">TWIN CROWN</div>
+        </div>
+
+        <!-- Synergy Fused Toast Banner -->
+        <div id="synergy-toast" class="synergy-toast hidden" aria-live="polite">
+          <div class="synergy-toast-eyebrow">SYNERGY FUSED</div>
+          <div id="synergy-toast-name" class="synergy-toast-name">TESLA FENCE</div>
         </div>
 
         <!-- Boss HUD Bar (Room 10) -->
@@ -237,6 +248,7 @@
             <div class="draft-hint">TAP CARD OR PRESS [1] [2] [3]</div>
           </div>
           <div id="draft-cards" class="draft-cards"></div>
+          <button id="draft-reroll-btn" class="draft-reroll-btn" type="button">&#8635; REROLL [0] <span class="reroll-hotkey">[R]</span></button>
         </div>
 
         <!-- Pause / Options Modal -->
@@ -322,7 +334,7 @@
         <!-- Backtick (`) Debug Console Overlay -->
         <div id="debug-console" class="debug-console hidden" role="dialog" aria-label="Debug Console">
           <div class="debug-header">
-            <span>CROWN TERMINAL // v1.1.0</span>
+            <span>CROWN TERMINAL // v1.2.0</span>
             <span class="debug-hint">TAB AUTOCOMPLETE · ESC CLOSE</span>
           </div>
           <div id="debug-log" class="debug-log"></div>

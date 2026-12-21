@@ -25,9 +25,17 @@ export function createPlayer(rig, dustPool) {
     radius: PLAYER_CONFIG.radius,
     aimAngle: -Math.PI / 2,
     facingAngle: -Math.PI / 2,
+    moveDirX: 0,
+    moveDirY: -1,
+    moveAngle: -Math.PI / 2,
     hp: PLAYER_CONFIG.maxHp,
     maxHp: PLAYER_CONFIG.maxHp,
     crownId: 'iron',
+    crownMoveSpeedMult: 1.0,
+    crownParryMult: 1.0,
+    parryDashTimer: 0,
+    parryDashVx: 0,
+    parryDashVy: 0,
     grappleArmorTimer: 0,
     grappleArmorCd: 0,
     wasGrappling: false,
@@ -79,6 +87,10 @@ export function createPlayer(rig, dustPool) {
     player.parryActiveTimer = 0;
     player.parryCooldownTimer = 0;
     player.slashTimer = 0;
+    player.parryDashTimer = 0;
+    player.moveDirX = 0;
+    player.moveDirY = -1;
+    player.moveAngle = -Math.PI / 2;
   }
 
   function resetRun(crownDef = null, activeDecrees = []) {
@@ -92,11 +104,14 @@ export function createPlayer(rig, dustPool) {
     player.vx = 0;
     player.vy = 0;
     player.crownId = cId;
+    player.crownMoveSpeedMult = crownDef?.moveSpeedMult ?? 1.0;
+    player.crownParryMult = crownDef?.parryRadiusMult ?? 1.0;
     player.hp = finalMaxHp;
     player.maxHp = finalMaxHp;
     player.grappleArmorTimer = 0;
     player.grappleArmorCd = 0;
     player.wasGrappling = false;
+    player.parryDashTimer = 0;
     player.parryScale = 1.0;
     player.moveSpeedMult = 1.0;
     player.invulnTimer = 0;
@@ -113,6 +128,9 @@ export function createPlayer(rig, dustPool) {
     player.muzzleFlashAlpha = 0;
     player.aimAngle = -Math.PI / 2;
     player.facingAngle = -Math.PI / 2;
+    player.moveDirX = 0;
+    player.moveDirY = -1;
+    player.moveAngle = -Math.PI / 2;
     rig.root.visible = true;
     rig.root.alpha = 1;
     rig.cloakGfx.visible = true;
@@ -233,20 +251,40 @@ export function createPlayer(rig, dustPool) {
       player.slashTimer = Math.max(0, player.slashTimer - dt);
     }
 
-    const targetVx = input.moveX * PLAYER_CONFIG.speed * player.moveSpeedMult;
-    const targetVy = input.moveY * PLAYER_CONFIG.speed * player.moveSpeedMult;
-    const blend = 1 - Math.exp(-PLAYER_CONFIG.accel * dt);
-    player.vx += (targetVx - player.vx) * blend;
-    player.vy += (targetVy - player.vy) * blend;
+    if (player.parryDashTimer > 0) {
+      player.parryDashTimer = Math.max(0, player.parryDashTimer - dt);
+      player.x += player.parryDashVx * dt;
+      player.y += player.parryDashVy * dt;
+    } else {
+      const effSpeed = PLAYER_CONFIG.speed * player.moveSpeedMult * player.crownMoveSpeedMult;
+      const targetVx = input.moveX * effSpeed;
+      const targetVy = input.moveY * effSpeed;
+      const blend = 1 - Math.exp(-PLAYER_CONFIG.accel * dt);
+      player.vx += (targetVx - player.vx) * blend;
+      player.vy += (targetVy - player.vy) * blend;
 
-    if (Math.abs(input.moveX) < 0.01 && Math.hypot(player.vx, player.vy) < 4) {
-      player.vx = 0;
-      player.vy = 0;
+      if (Math.abs(input.moveX) < 0.01 && Math.hypot(player.vx, player.vy) < 4) {
+        player.vx = 0;
+        player.vy = 0;
+      }
+
+      player.x += player.vx * dt;
+      player.y += player.vy * dt;
     }
-
-    player.x += player.vx * dt;
-    player.y += player.vy * dt;
     resolveCircleArenaSegments(player, allSegments);
+
+    const speed = Math.hypot(player.vx, player.vy);
+    if (speed > 18) {
+      const nvx = player.vx / speed;
+      const nvy = player.vy / speed;
+      const dirBlend = Math.min(1, 16 * dt);
+      player.moveDirX += (nvx - player.moveDirX) * dirBlend;
+      player.moveDirY += (nvy - player.moveDirY) * dirBlend;
+      const len = Math.hypot(player.moveDirX, player.moveDirY) || 1;
+      player.moveDirX /= len;
+      player.moveDirY /= len;
+      player.moveAngle = Math.atan2(player.moveDirY, player.moveDirX);
+    }
 
     player.aimAngle = input.aimAngle;
     const angleDiff = Math.atan2(
@@ -254,8 +292,6 @@ export function createPlayer(rig, dustPool) {
       Math.cos(player.aimAngle - player.facingAngle)
     );
     player.facingAngle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), PLAYER_CONFIG.aimTurnRate * dt);
-
-    const speed = Math.hypot(player.vx, player.vy);
     if (speed > 130 && dustPool) {
       player.dustTimer += dt;
       if (player.dustTimer >= PLAYER_CONFIG.dustInterval) {
@@ -295,7 +331,13 @@ export function createPlayer(rig, dustPool) {
 
     rig.root.position.set(visX, visY);
 
-    rig.drawRings(dangerWarning, player.parryRingPulse, player.parryScale);
+    const distToBullet = primaryRef && primaryRef.active
+      ? Math.hypot(primaryRef.x - player.x, primaryRef.y - player.y)
+      : Infinity;
+    const parryReady = !player.isLoaded && primaryRef && primaryRef.active && !primaryRef.capturedBy &&
+      distToBullet <= PARRY_CONFIG.catchRadius * player.parryScale;
+
+    rig.drawRings(dangerWarning, player.parryRingPulse, player.parryScale, player.moveAngle, !player.isLoaded, parryReady);
     rig.parryRing.rotation = elapsed * 0.35;
 
     const speedRatio = Math.min(1, speed / PLAYER_CONFIG.speed);
@@ -342,11 +384,6 @@ export function createPlayer(rig, dustPool) {
         ? COLORS.hostileOrange
         : TIER_CONFIG[primaryRef.tier].color
       : TIER_CONFIG[1].color;
-    const distToBullet = primaryRef && primaryRef.active
-      ? Math.hypot(primaryRef.x - player.x, primaryRef.y - player.y)
-      : Infinity;
-    const parryReady = !player.isLoaded && primaryRef && primaryRef.active && !primaryRef.capturedBy &&
-      distToBullet <= PARRY_CONFIG.catchRadius * player.parryScale;
 
     rig.updateWeaponMorph(
       player.bladeMorph,
@@ -403,6 +440,9 @@ export function createBullet(rig, sparkPool) {
     startTier: 1,
     baseRadius: BULLET_CONFIG.radius,
     speedMult: 1.0,
+    tier3SpeedMult: 1.0,
+    bloodlustMult: 1.0,
+    gateCooldown: 0,
     crownId: 'iron',
     snowballStacks: 0,
     radiusScale: 1.0,
@@ -447,13 +487,31 @@ export function createBullet(rig, sparkPool) {
     bullet.crownId = crownDef?.id || 'iron';
     bullet.baseRadius = crownDef?.bulletRadius ?? BULLET_CONFIG.radius;
     bullet.speedMult = crownDef?.speedMult ?? 1.0;
+    bullet.tier3SpeedMult = crownDef?.tier3SpeedMult ?? 1.0;
     bullet.startTier = crownDef?.startTier ?? 1;
     bullet.radius = bullet.baseRadius * bullet.radiusScale;
     applyScale();
   }
 
+  function getEffectiveSpeed(tier) {
+    const base = TIER_CONFIG[tier].speed * bullet.speedMult * (bullet.bloodlustMult || 1.0);
+    return tier === 3 ? base * (bullet.tier3SpeedMult || 1.0) : base;
+  }
+
+  function setBloodlustMult(mult) {
+    bullet.bloodlustMult = mult;
+    if (bullet.active && !bullet.capturedBy) {
+      bullet.speed = getEffectiveSpeed(bullet.tier);
+      const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
+      bullet.vx = (bullet.vx / vLen) * bullet.speed;
+      bullet.vy = (bullet.vy / vLen) * bullet.speed;
+    }
+  }
+
   function resetRoomModifiers() {
     bullet.snowballStacks = 0;
+    bullet.bloodlustMult = 1.0;
+    bullet.gateCooldown = 0;
     bullet.radiusScale = 1.0;
     bullet.radius = bullet.baseRadius;
     applyScale();
@@ -470,7 +528,7 @@ export function createBullet(rig, sparkPool) {
 
   function upgradeTier(newTier) {
     bullet.tier = Math.max(1, Math.min(3, newTier));
-    bullet.speed = TIER_CONFIG[bullet.tier].speed * bullet.speedMult;
+    bullet.speed = getEffectiveSpeed(bullet.tier);
     const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
     bullet.vx = (bullet.vx / vLen) * bullet.speed;
     bullet.vy = (bullet.vy / vLen) * bullet.speed;
@@ -485,8 +543,9 @@ export function createBullet(rig, sparkPool) {
     bullet.hostileToPlayer = false;
     bullet.hostileBounces = 0;
     bullet.volatileBounces = 0;
+    bullet.gateCooldown = 0;
     bullet.capturedBy = null;
-    bullet.speed = TIER_CONFIG[bullet.tier].speed * bullet.speedMult;
+    bullet.speed = getEffectiveSpeed(bullet.tier);
     bullet.x = x;
     bullet.y = y;
     bullet.vx = Math.cos(angle) * bullet.speed;
@@ -509,7 +568,10 @@ export function createBullet(rig, sparkPool) {
     bullet.volatileBounces = 0;
     bullet.capturedBy = null;
     bullet.tier = Math.max(1, Math.min(3, newTier));
-    bullet.speed = (overrideSpeed ?? TIER_CONFIG[bullet.tier].speed) * bullet.speedMult;
+    const base = overrideSpeed !== null
+      ? overrideSpeed * bullet.speedMult * (bullet.bloodlustMult || 1.0) * (bullet.tier === 3 ? (bullet.tier3SpeedMult || 1.0) : 1.0)
+      : getEffectiveSpeed(bullet.tier);
+    bullet.speed = base;
     bullet.vx = Math.cos(angle) * bullet.speed;
     bullet.vy = Math.sin(angle) * bullet.speed;
     bullet.parryGraceTimer = PARRY_CONFIG.graceTimer;
@@ -539,11 +601,11 @@ export function createBullet(rig, sparkPool) {
     bullet.trail = [{ x: vex.x, y: vex.y }, { x: vex.x, y: vex.y }];
   }
 
-  function releaseFromVex(angle) {
+  function releaseFromVex(angle, overrideSpeed = null) {
     bullet.capturedBy = null;
     bullet.hostileToPlayer = true;
     bullet.hostileBounces = 0;
-    bullet.speed = BULLET_CONFIG.hostileSpeed;
+    bullet.speed = overrideSpeed ?? BULLET_CONFIG.hostileSpeed;
     bullet.vx = Math.cos(angle) * bullet.speed;
     bullet.vy = Math.sin(angle) * bullet.speed;
     bullet.trail = [{ x: bullet.x, y: bullet.y }, { x: bullet.x, y: bullet.y }];
@@ -604,6 +666,9 @@ export function createBullet(rig, sparkPool) {
     if (bullet.parryGraceTimer > 0) {
       bullet.parryGraceTimer = Math.max(0, bullet.parryGraceTimer - dt);
     }
+    if (bullet.gateCooldown > 0) {
+      bullet.gateCooldown = Math.max(0, bullet.gateCooldown - dt);
+    }
     if (bullet.squashTimer > 0) {
       bullet.squashTimer = Math.max(0, bullet.squashTimer - dt);
     }
@@ -652,6 +717,7 @@ export function createBullet(rig, sparkPool) {
   return {
     state: bullet,
     setCrownProfile,
+    setBloodlustMult,
     resetRoomModifiers,
     addSnowballStack,
     upgradeTier,

@@ -14,7 +14,7 @@ function ensureCCW(pts) {
   return sum < 0 ? [...pts].reverse() : pts;
 }
 
-function buildPolygonSegments(pts, startId) {
+export function buildPolygonSegments(pts, startId, extraProps = null) {
   const ccw = ensureCCW(pts);
   return ccw.map((a, idx) => {
     const b = ccw[(idx + 1) % ccw.length];
@@ -43,11 +43,12 @@ function buildPolygonSegments(pts, startId) {
       ty,
       nx,
       ny,
+      ...(extraProps || {}),
     };
   });
 }
 
-function makeDiamond(cx, cy, rx, ry) {
+export function makeDiamond(cx, cy, rx, ry) {
   return ensureCCW([
     { x: cx, y: cy - ry },
     { x: cx - rx, y: cy },
@@ -200,8 +201,9 @@ export const ROOMS = [
   {
     room: 4,
     title: 'RETURN VOLLEY',
-    subtitle: 'ROOM 04 // TRAPPER CORE',
+    subtitle: 'ROOM 04 // OVERCHARGE GATE',
     layout: 'open',
+    gates: [{ id: 'gate_4', ax: 226, ay: 470, bx: 314, by: 470 }],
     waves: [
       [{ type: 'AEGIS', count: 2 }, { type: 'VEX', count: 2 }, { type: 'DART', count: 2 }],
     ],
@@ -209,8 +211,12 @@ export const ROOMS = [
   {
     room: 5,
     title: 'ELITE // CROSSFIRE',
-    subtitle: 'ROOM 05 // SIDE DEFLECTORS',
+    subtitle: 'ROOM 05 // FRACTURE PILLARS',
     layout: 'side_deflectors',
+    pillars: [
+      { id: 'fp_5a', cx: 185, cy: 560, r: 24 },
+      { id: 'fp_5b', cx: 355, cy: 560, r: 24 },
+    ],
     waves: [
       [{ type: 'AEGIS', count: 2 }, { type: 'VEX', count: 2 }],
       [{ type: 'DART', count: 4 }, { type: 'LANCE', count: 2 }],
@@ -219,8 +225,9 @@ export const ROOMS = [
   {
     room: 6,
     title: 'TWIN MONOLITHS',
-    subtitle: 'ROOM 06 // DIAMOND PILLARS',
+    subtitle: 'ROOM 06 // OVERCHARGE GATE',
     layout: 'twin_pillars',
+    gates: [{ id: 'gate_6', ax: 226, ay: 420, bx: 314, by: 420 }],
     waves: [
       [{ type: 'DART', count: 3 }, { type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'VEX', count: 1 }],
     ],
@@ -228,8 +235,12 @@ export const ROOMS = [
   {
     room: 7,
     title: 'BANK SHOT',
-    subtitle: 'ROOM 07 // UPPER SPLIT',
+    subtitle: 'ROOM 07 // FRACTURE PILLARS',
     layout: 'upper_split',
+    pillars: [
+      { id: 'fp_7a', cx: 155, cy: 520, r: 24 },
+      { id: 'fp_7b', cx: 385, cy: 520, r: 24 },
+    ],
     waves: [
       [{ type: 'LANCE', count: 3 }, { type: 'AEGIS', count: 2 }],
       [{ type: 'DART', count: 4 }, { type: 'VEX', count: 2 }],
@@ -238,8 +249,9 @@ export const ROOMS = [
   {
     room: 8,
     title: 'RICOCHET GAUNTLET',
-    subtitle: 'ROOM 08 // SIDE DEFLECTORS',
+    subtitle: 'ROOM 08 // OVERCHARGE GATE',
     layout: 'side_deflectors',
+    gates: [{ id: 'gate_8', ax: 226, ay: 370, bx: 314, by: 370 }],
     waves: [
       [{ type: 'VEX', count: 3 }, { type: 'DART', count: 3 }],
       [{ type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'DART', count: 2 }],
@@ -248,8 +260,12 @@ export const ROOMS = [
   {
     room: 9,
     title: 'PRE-BOSS CRUCIBLE',
-    subtitle: 'ROOM 09 // FINAL GAUNTLET',
+    subtitle: 'ROOM 09 // FRACTURE CRUCIBLE',
     layout: 'twin_pillars',
+    pillars: [
+      { id: 'fp_9a', cx: 175, cy: 590, r: 24 },
+      { id: 'fp_9b', cx: 365, cy: 590, r: 24 },
+    ],
     waves: [
       [{ type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'VEX', count: 2 }],
       [{ type: 'DART', count: 5 }, { type: 'AEGIS', count: 2 }, { type: 'VEX', count: 1 }],

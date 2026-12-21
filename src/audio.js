@@ -1,5 +1,32 @@
 import * as Tone from 'tone';
 
+const _lastSynthTime = new WeakMap();
+
+function getSafeAudioTime(synth, requestedTime, minGap = 0.014, maxLead = 0.075) {
+  const now = Tone.now();
+  const base = Math.max(requestedTime ?? now, now);
+  const prev = _lastSynthTime.get(synth) ?? -1;
+  const safe = Math.max(base, prev + minGap);
+  if (safe - now > maxLead) return null;
+  _lastSynthTime.set(synth, safe);
+  return safe;
+}
+
+function safeTrigger(synth, note, dur, requestedTime = null) {
+  if (!synth) return;
+  try {
+    const t = getSafeAudioTime(synth, requestedTime);
+    if (t === null) return;
+    if (note === null || note === undefined) {
+      synth.triggerAttackRelease(dur, t);
+    } else {
+      synth.triggerAttackRelease(note, dur, t);
+    }
+  } catch {
+    // Guarded against WebAudio / Tone scheduling errors
+  }
+}
+
 export function createAudioEngine() {
   let unlocked = false;
   let muted = false;
@@ -159,8 +186,8 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      fireMembrane?.triggerAttackRelease('C2', '16n', now);
-      fireNoise?.triggerAttackRelease('32n', now);
+      safeTrigger(fireMembrane, 'C2', '16n', now);
+      safeTrigger(fireNoise, null, '32n', now);
     } catch { /* guard */ }
   }
 
@@ -169,7 +196,7 @@ export function createAudioEngine() {
     try {
       initSynths();
       const freq = tier === 3 ? 640 : tier === 2 ? 460 : 320;
-      bounceSynth?.triggerAttackRelease(freq, '32n', Tone.now());
+      safeTrigger(bounceSynth, freq, '32n');
     } catch { /* guard */ }
   }
 
@@ -177,7 +204,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      whiffNoise?.triggerAttackRelease('16n', Tone.now());
+      safeTrigger(whiffNoise, null, '16n');
     } catch { /* guard */ }
   }
 
@@ -186,11 +213,11 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      parrySub?.triggerAttackRelease(tier >= 3 ? 'C1' : 'G1', '8n', now);
+      safeTrigger(parrySub, tier >= 3 ? 'C1' : 'G1', '8n', now);
       const semitones = Math.min(12, Math.max(0, chain - 1));
       const baseHz = tier >= 3 ? 660 : 520;
       const clangHz = baseHz * Math.pow(2, semitones / 12);
-      parryClang?.triggerAttackRelease(clangHz, '8n', now);
+      safeTrigger(parryClang, clangHz, '8n', now);
     } catch { /* guard */ }
   }
 
@@ -211,8 +238,8 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      hurtSub?.triggerAttackRelease('E1', '4n', now);
-      hurtNoise?.triggerAttackRelease('8n', now);
+      safeTrigger(hurtSub, 'E1', '4n', now);
+      safeTrigger(hurtNoise, null, '8n', now);
     } catch { /* guard */ }
   }
 
@@ -220,7 +247,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      spawnSynth?.triggerAttackRelease(240, '16n', Tone.now());
+      safeTrigger(spawnSynth, 240, '16n');
     } catch { /* guard */ }
   }
 
@@ -228,7 +255,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      killSynth?.triggerAttackRelease('G2', '16n', Tone.now());
+      safeTrigger(killSynth, 'G2', '16n');
     } catch { /* guard */ }
   }
 
@@ -236,7 +263,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      shieldClang?.triggerAttackRelease(290, '8n', Tone.now());
+      safeTrigger(shieldClang, 290, '8n');
     } catch { /* guard */ }
   }
 
@@ -244,7 +271,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      lanceSynth?.triggerAttackRelease(440, '16n', Tone.now());
+      safeTrigger(lanceSynth, 440, '16n');
     } catch { /* guard */ }
   }
 
@@ -253,8 +280,8 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      lanceSynth?.triggerAttackRelease(880, '16n', now);
-      fireNoise?.triggerAttackRelease('16n', now);
+      safeTrigger(lanceSynth, 880, '16n', now);
+      safeTrigger(fireNoise, null, '16n', now);
     } catch { /* guard */ }
   }
 
@@ -262,7 +289,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      vexSynth?.triggerAttackRelease(580, '16n', Tone.now());
+      safeTrigger(vexSynth, 580, '16n');
     } catch { /* guard */ }
   }
 
@@ -270,8 +297,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      const now = Tone.now();
-      clearSynth?.triggerAttackRelease(['C4', 'E4', 'G4', 'B4'], '8n', now);
+      safeTrigger(clearSynth, ['C4', 'E4', 'G4', 'B4'], '8n');
     } catch { /* guard */ }
   }
 
@@ -279,8 +305,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      const now = Tone.now();
-      clearSynth?.triggerAttackRelease(['D4', 'A4', 'E5'], '8n', now);
+      safeTrigger(clearSynth, ['D4', 'A4', 'E5'], '8n');
     } catch { /* guard */ }
   }
 
@@ -289,8 +314,8 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      bounceSynth?.triggerAttackRelease(523.25, '16n', now);
-      bounceSynth?.triggerAttackRelease(783.99, '16n', now + 0.06);
+      safeTrigger(bounceSynth, 523.25, '16n', now);
+      safeTrigger(bounceSynth, 783.99, '16n', now + 0.055);
     } catch { /* guard */ }
   }
 
@@ -298,7 +323,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      lanceSynth?.triggerAttackRelease(980, '32n', Tone.now());
+      safeTrigger(lanceSynth, 980, '32n');
     } catch { /* guard */ }
   }
 
@@ -306,7 +331,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      vexSynth?.triggerAttackRelease(740, '16n', Tone.now());
+      safeTrigger(vexSynth, 740, '16n');
     } catch { /* guard */ }
   }
 
@@ -315,8 +340,8 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      whiffNoise?.triggerAttackRelease('16n', now);
-      vexSynth?.triggerAttackRelease(620, '16n', now);
+      safeTrigger(whiffNoise, null, '16n', now);
+      safeTrigger(vexSynth, 620, '16n', now);
     } catch { /* guard */ }
   }
 
@@ -324,8 +349,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      const now = Tone.now();
-      clearSynth?.triggerAttackRelease(['E4', 'G#4', 'B4'], '8n', now);
+      safeTrigger(clearSynth, ['E4', 'G#4', 'B4'], '8n');
     } catch { /* guard */ }
   }
 
@@ -333,7 +357,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      killSynth?.triggerAttackRelease('C2', '8n', Tone.now());
+      safeTrigger(killSynth, 'C2', '8n');
     } catch { /* guard */ }
   }
 
@@ -342,8 +366,8 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      parrySub?.triggerAttackRelease('D1', '4n', now);
-      lanceSynth?.triggerAttackRelease(220, '8n', now);
+      safeTrigger(parrySub, 'D1', '4n', now);
+      safeTrigger(lanceSynth, 220, '8n', now);
     } catch { /* guard */ }
   }
 
@@ -352,7 +376,7 @@ export function createAudioEngine() {
     try {
       initSynths();
       const notes = [330, 440, 587.33];
-      parryClang?.triggerAttackRelease(notes[i % 3], '16n', Tone.now());
+      safeTrigger(parryClang, notes[i % 3], '16n');
     } catch { /* guard */ }
   }
 
@@ -361,11 +385,10 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      parrySub?.triggerAttackRelease('E1', '8n', now);
-      // +2 semitones per rally hit
+      safeTrigger(parrySub, 'E1', '8n', now);
       const semitones = Math.min(18, Math.max(0, (rallyCount - 1) * 2));
       const hz = 392 * Math.pow(2, semitones / 12);
-      parryClang?.triggerAttackRelease(hz, '8n', now);
+      safeTrigger(parryClang, hz, '8n', now);
     } catch { /* guard */ }
   }
 
@@ -373,7 +396,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      bounceSynth?.triggerAttackRelease(780, '32n', Tone.now());
+      safeTrigger(bounceSynth, 780, '32n');
     } catch { /* guard */ }
   }
 
@@ -381,7 +404,7 @@ export function createAudioEngine() {
     if (muted || !unlocked) return;
     try {
       initSynths();
-      vexSynth?.triggerAttackRelease(520, '8n', Tone.now());
+      safeTrigger(vexSynth, 520, '8n');
     } catch { /* guard */ }
   }
 
@@ -390,8 +413,8 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      whiffNoise?.triggerAttackRelease('16n', now);
-      lanceSynth?.triggerAttackRelease(660, '32n', now);
+      safeTrigger(whiffNoise, null, '16n', now);
+      safeTrigger(lanceSynth, 660, '32n', now);
     } catch { /* guard */ }
   }
 
@@ -400,8 +423,8 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      parrySub?.triggerAttackRelease('C1', '2n', now);
-      shieldClang?.triggerAttackRelease(180, '4n', now);
+      safeTrigger(parrySub, 'C1', '2n', now);
+      safeTrigger(shieldClang, 180, '4n', now);
     } catch { /* guard */ }
   }
 
@@ -410,8 +433,58 @@ export function createAudioEngine() {
     try {
       initSynths();
       const now = Tone.now();
-      hurtSub?.triggerAttackRelease('C1', '2n', now);
-      clearSynth?.triggerAttackRelease(['C4', 'G4', 'C5', 'E5'], '4n', now + 0.12);
+      safeTrigger(hurtSub, 'C1', '2n', now);
+      safeTrigger(clearSynth, ['C4', 'G4', 'C5', 'E5'], '4n', now + 0.07);
+    } catch { /* guard */ }
+  }
+
+  function playSynergyFuse() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(clearSynth, ['D4', 'F#4', 'A4', 'D5'], '4n', now);
+      safeTrigger(parryClang, 880, '8n', now + 0.04);
+    } catch { /* guard */ }
+  }
+
+  function playGateOvercharge() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(vexSynth, 680, '16n', now);
+      safeTrigger(bounceSynth, 1020, '16n', now + 0.04);
+    } catch { /* guard */ }
+  }
+
+  function playPillarShatter() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(hurtSub, 'G1', '8n', now);
+      safeTrigger(shieldClang, 420, '16n', now);
+    } catch { /* guard */ }
+  }
+
+  function playEchoSlash() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(whiffNoise, null, '16n', now);
+      safeTrigger(vexSynth, 820, '32n', now);
+    } catch { /* guard */ }
+  }
+
+  function playGlassNova() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(parryClang, 1174.66, '16n', now);
+      safeTrigger(vexSynth, 1567.98, '32n', now + 0.03);
     } catch { /* guard */ }
   }
 
@@ -475,6 +548,11 @@ export function createAudioEngine() {
     playBossBlink,
     playBossGuardBreak,
     playBossDefeat,
+    playSynergyFuse,
+    playGateOvercharge,
+    playPillarShatter,
+    playEchoSlash,
+    playGlassNova,
     setMuted,
     toggleMute,
     isMuted,

@@ -95,7 +95,7 @@ export function findFairSpawnPosition(playerX, playerY, layoutKey, enemyType, ex
   };
 }
 
-export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecrees = []) {
+export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecrees = [], isApex = false) {
   const spec = ENEMY_TYPES[type];
   const uid = nextEnemyUid++;
   const hasteMult = activeDecrees.includes('haste') ? 1.2 : 1.0;
@@ -104,6 +104,7 @@ export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecree
     uid,
     id: String(uid),
     type,
+    isApex: !!isApex,
     x,
     y,
     vx: 0,
@@ -127,6 +128,7 @@ export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecree
     base.aiTimer = 0.55;
     base.lungeAngle = base.facing;
     base.flankSign = uid % 2 === 0 ? 1 : -1;
+    base.apexComboLeft = isApex ? 1 : 0;
   } else if (type === 'AEGIS') {
     base.shieldRecoil = 0;
   } else if (type === 'LANCE') {
@@ -220,8 +222,15 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       enemy.vx = Math.cos(enemy.lungeAngle) * 390 * sm;
       enemy.vy = Math.sin(enemy.lungeAngle) * 390 * sm;
       if (enemy.aiTimer <= 0) {
-        enemy.aiState = 'recover';
-        enemy.aiTimer = 0.45;
+        if (enemy.isApex && enemy.apexComboLeft > 0) {
+          enemy.apexComboLeft -= 1;
+          enemy.aiState = 'windup';
+          enemy.aiTimer = 0.22;
+          enemy.lungeAngle = angleToPlayer + enemy.flankSign * 0.35;
+        } else {
+          enemy.aiState = 'recover';
+          enemy.aiTimer = 0.45;
+        }
       }
     } else {
       enemy.vx *= Math.exp(-8 * dt);
@@ -229,6 +238,7 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       if (enemy.aiTimer <= 0) {
         enemy.aiState = 'track';
         enemy.aiTimer = 0.55;
+        enemy.apexComboLeft = enemy.isApex ? 1 : 0;
       }
     }
   } else if (enemy.type === 'AEGIS') {
@@ -237,7 +247,8 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       ? Math.atan2(bullet.y - enemy.y, bullet.x - enemy.x)
       : angleToPlayer;
     const diff = shortestAngleDiff(enemy.facing, targetAngle);
-    enemy.facing += Math.sign(diff) * Math.min(Math.abs(diff), spec.shieldTurnSpeed * dt);
+    const turnSpeed = spec.shieldTurnSpeed * (enemy.isApex ? 1.25 : 1.0);
+    enemy.facing += Math.sign(diff) * Math.min(Math.abs(diff), turnSpeed * dt);
 
     enemy.vx = (dxToPlayer / distToPlayer) * spec.speed * sm;
     enemy.vy = (dyToPlayer / distToPlayer) * spec.speed * sm;
@@ -268,18 +279,30 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       const diff = shortestAngleDiff(enemy.facing, angleToPlayer);
       enemy.facing += Math.sign(diff) * Math.min(Math.abs(diff), 3.2 * dt);
       enemy.aimAngle = enemy.facing;
-      const hit = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle, allSegments);
+      const spread = enemy.isApex ? 0.14 : 0;
+      const hit = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle - spread, allSegments);
       enemy.beamEndX = hit.x;
       enemy.beamEndY = hit.y;
+      if (enemy.isApex) {
+        const hit2 = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle + spread, allSegments);
+        enemy.beamEndX2 = hit2.x;
+        enemy.beamEndY2 = hit2.y;
+      }
       if (enemy.aiTimer <= 0) {
         enemy.aiState = 'lock';
         enemy.aiTimer = 0.38;
         callbacks?.onLanceCharge?.();
       }
     } else if (enemy.aiState === 'lock') {
-      const hit = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle, allSegments);
+      const spread = enemy.isApex ? 0.14 : 0;
+      const hit = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle - spread, allSegments);
       enemy.beamEndX = hit.x;
       enemy.beamEndY = hit.y;
+      if (enemy.isApex) {
+        const hit2 = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle + spread, allSegments);
+        enemy.beamEndX2 = hit2.x;
+        enemy.beamEndY2 = hit2.y;
+      }
       if (enemy.aiTimer <= 0) {
         enemy.aiState = 'fire';
         enemy.aiTimer = 0.18;
@@ -289,9 +312,15 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
     } else if (enemy.aiState === 'fire') {
       enemy.beamActive = true;
       enemy.caliperOpen = Math.max(0, enemy.caliperOpen - dt * 6);
-      const hit = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle, allSegments);
+      const spread = enemy.isApex ? 0.14 : 0;
+      const hit = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle - spread, allSegments);
       enemy.beamEndX = hit.x;
       enemy.beamEndY = hit.y;
+      if (enemy.isApex) {
+        const hit2 = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle + spread, allSegments);
+        enemy.beamEndX2 = hit2.x;
+        enemy.beamEndY2 = hit2.y;
+      }
       if (enemy.aiTimer <= 0) {
         enemy.beamActive = false;
         enemy.aiState = 'cooldown';
@@ -312,7 +341,7 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       if (enemy.holdTimer <= 0) {
         enemy.capturedBullet = false;
         enemy.postReleaseGrace = ENEMY_TYPES.VEX.postReleaseGrace;
-        callbacks?.onVexRelease?.(enemy, enemy.aimAngle);
+        callbacks?.onVexRelease?.(enemy, enemy.aimAngle, enemy.isApex ? 840 : null);
       }
     } else {
       const spec = ENEMY_TYPES.VEX;

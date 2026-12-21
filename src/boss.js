@@ -220,7 +220,7 @@ export function createArbiterBoss(rig) {
     executeBossReturn(bulletCtrl, player, allSegments, callbacks);
   }
 
-  function applyPassiveChip(sourceKey, callbacks) {
+  function applyPassiveChip(sourceKey, callbacks, amount = BOSS_CONFIG.passiveChipDamage) {
     if (!boss.active || !boss.alive) return false;
     const now = performance.now() / 1000;
     const last = boss.passiveChipTimers[sourceKey] || 0;
@@ -229,7 +229,7 @@ export function createArbiterBoss(rig) {
     boss.passiveChipTimers[sourceKey] = now;
     if (boss.posture <= BOSS_CONFIG.passiveChipFloor) return false;
 
-    boss.posture = Math.max(BOSS_CONFIG.passiveChipFloor, boss.posture - BOSS_CONFIG.passiveChipDamage);
+    boss.posture = Math.max(BOSS_CONFIG.passiveChipFloor, boss.posture - amount);
     rig.triggerArmorFlash();
     if (boss.cleaveState === 'windup') {
       boss.cleaveState = 'idle';

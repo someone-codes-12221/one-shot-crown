@@ -2,6 +2,8 @@ import gsap from 'gsap';
 import { DRAFT_ROOMS, COLORS } from './config.js';
 import { CROWNS, CROWN_ORDER, getCrownDef } from './crowns.js';
 import { DECREES, DECREE_ORDER, computeRunScoreMultiplier } from './decrees.js';
+import { getReadySynergyForCard } from './synergies.js';
+import { MUTATION_BY_ID } from './mutations.js';
 
 const STORAGE_KEYS = {
   rallyAssist: 'osc_rally_assist',
@@ -96,8 +98,13 @@ export function createDraftAndHudUI(callbacks = {}) {
   const decreesCloseBtn = document.getElementById('decrees-close-btn');
   const desktopCrownTag = document.getElementById('desktop-crown-tag');
   const desktopDecreesTag = document.getElementById('desktop-decrees-tag');
+  const desktopRerollsEl = document.getElementById('desktop-rerolls');
+  const mobileRerollsEl = document.getElementById('mobile-rerolls');
+  const draftRerollBtn = document.getElementById('draft-reroll-btn');
   const unlockToastEl = document.getElementById('unlock-toast');
   const unlockToastNameEl = document.getElementById('unlock-toast-name');
+  const synergyToastEl = document.getElementById('synergy-toast');
+  const synergyToastNameEl = document.getElementById('synergy-toast-name');
 
   // Game Over & Victory Buttons
   const overdriveBtn = document.getElementById('overdrive-btn');
@@ -350,6 +357,67 @@ export function createDraftAndHudUI(callbacks = {}) {
     }
   }
 
+  function updateRerollsHud(count) {
+    if (desktopRerollsEl) desktopRerollsEl.innerHTML = `&#8635; ${count}`;
+    if (mobileRerollsEl) mobileRerollsEl.innerHTML = `&#8635;${count}`;
+    if (draftRerollBtn) {
+      draftRerollBtn.disabled = count <= 0;
+      draftRerollBtn.innerHTML = `&#8635; REROLL [${count}] <span class="reroll-hotkey">[R]</span>`;
+    }
+  }
+
+  function showSynergyToast(name) {
+    if (!synergyToastEl || !synergyToastNameEl) return;
+    synergyToastNameEl.textContent = name;
+    synergyToastEl.classList.remove('hidden');
+    gsap.killTweensOf(synergyToastEl);
+    gsap.fromTo(
+      synergyToastEl,
+      { opacity: 0, y: -18, scale: 0.9 },
+      {
+        opacity: 1,
+        y: 0,
+        scale: 1,
+        duration: 0.28,
+        ease: 'back.out(1.7)',
+        onComplete: () => {
+          gsap.to(synergyToastEl, {
+            opacity: 0,
+            y: -12,
+            delay: 2.3,
+            duration: 0.3,
+            onComplete: () => synergyToastEl.classList.add('hidden'),
+          });
+        },
+      }
+    );
+  }
+
+  function showBannerToast(text) {
+    if (!flawlessToastEl) return;
+    flawlessToastEl.textContent = text;
+    flawlessToastEl.classList.remove('hidden');
+    gsap.killTweensOf(flawlessToastEl);
+    gsap.fromTo(
+      flawlessToastEl,
+      { opacity: 0, y: -8 },
+      {
+        opacity: 1,
+        y: 0,
+        duration: 0.2,
+        onComplete: () => {
+          gsap.to(flawlessToastEl, {
+            opacity: 0,
+            y: -6,
+            duration: 0.3,
+            delay: 1.0,
+            onComplete: () => flawlessToastEl.classList.add('hidden'),
+          });
+        },
+      }
+    );
+  }
+
   function showUnlockToast(label) {
     if (!unlockToastEl || !unlockToastNameEl) return;
     unlockToastNameEl.textContent = label;
@@ -539,47 +607,31 @@ export function createDraftAndHudUI(callbacks = {}) {
     }, 320);
   }
 
-  function onWindowKeyDown(e) {
-    if (draftOpen && !choosing) {
-      if (e.key === '1') selectIndex(0);
-      else if (e.key === '2') selectIndex(1);
-      else if (e.key === '3') selectIndex(2);
-      return;
-    }
-    if (titleOpen && !pauseOpen && !recordsOpen && (e.code === 'Space' || e.code === 'Enter')) {
-      e.preventDefault();
-      callbacks.onStartRun?.(false);
-    }
-  }
+  let currentDraftOwnedIds = [];
+  let currentDraftRerollCb = null;
+  let currentDraftRerolls = 0;
 
-  window.addEventListener('keydown', onWindowKeyDown);
-
-  function openDraft(roomNum, cards, onSelect) {
+  function renderDraftCards(cards, ownedIds) {
     activeCards = cards;
-    onSelectCallback = onSelect;
-    draftOpen = true;
-    choosing = false;
-
-    const titles = {
-      2: 'INITIATION DRAFT',
-      5: 'ELITE VAULT DRAFT',
-      8: 'SANCTUM DRAFT',
-    };
-    if (draftSubtitle) draftSubtitle.textContent = `ROOM ${String(roomNum).padStart(2, '0')} CLEARED`;
-    if (draftTitle) draftTitle.textContent = titles[roomNum] || 'OVERDRIVE DRAFT';
-
     if (!draftCardsEl) return;
     draftCardsEl.innerHTML = '';
 
     cards.forEach((card, idx) => {
+      const readySyn = getReadySynergyForCard(card.id, ownedIds);
+      const partnerName = readySyn ? (MUTATION_BY_ID[readySyn.partnerId]?.name || readySyn.partnerId) : '';
+      const synTagHtml = readySyn
+        ? `<div class="synergy-ready-tag">&#9889; SYNERGY: ${readySyn.synergy.name}</div><div class="synergy-partner-sub">+ ${partnerName}</div>`
+        : '';
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'draft-card';
+      btn.className = `draft-card${readySyn ? ' synergy-ready' : ''}`;
       btn.style.setProperty('--card-accent', card.color);
       btn.innerHTML = `
         <span class="card-key-num">${idx + 1}</span>
         <div class="card-icon">${card.iconSvg}</div>
         <div class="card-body">
+          ${synTagHtml}
           <div class="card-tags">
             <span class="rarity-pill rarity-${card.rarity}">${card.rarity}</span>
             <span class="hook-pill">${card.hookTag}</span>
@@ -592,14 +644,60 @@ export function createDraftAndHudUI(callbacks = {}) {
       draftCardsEl.appendChild(btn);
     });
 
-    draftOverlay?.classList.remove('hidden');
-
     const cardEls = draftCardsEl.querySelectorAll('.draft-card');
     gsap.fromTo(
       cardEls,
-      { y: 40, opacity: 0, scale: 0.92 },
-      { y: 0, opacity: 1, scale: 1, duration: 0.34, stagger: 0.08, ease: 'back.out(1.4)' }
+      { y: 34, opacity: 0, scale: 0.92 },
+      { y: 0, opacity: 1, scale: 1, duration: 0.32, stagger: 0.07, ease: 'back.out(1.4)' }
     );
+  }
+
+  function triggerDraftReroll() {
+    if (!draftOpen || choosing || currentDraftRerolls <= 0 || !currentDraftRerollCb) return;
+    const res = currentDraftRerollCb(activeCards.map((c) => c.id));
+    if (!res) return;
+    currentDraftRerolls = res.rerolls;
+    updateRerollsHud(currentDraftRerolls);
+    renderDraftCards(res.cards, currentDraftOwnedIds);
+  }
+
+  draftRerollBtn?.addEventListener('click', triggerDraftReroll);
+
+  function onWindowKeyDown(e) {
+    if (draftOpen && !choosing) {
+      if (e.key === '1') selectIndex(0);
+      else if (e.key === '2') selectIndex(1);
+      else if (e.key === '3') selectIndex(2);
+      else if (e.code === 'KeyR') triggerDraftReroll();
+      return;
+    }
+    if (titleOpen && !pauseOpen && !recordsOpen && (e.code === 'Space' || e.code === 'Enter')) {
+      e.preventDefault();
+      callbacks.onStartRun?.(false);
+    }
+  }
+
+  window.addEventListener('keydown', onWindowKeyDown);
+
+  function openDraft(roomNum, cards, onSelect, options = {}) {
+    onSelectCallback = onSelect;
+    currentDraftOwnedIds = options.ownedIds || [];
+    currentDraftRerolls = options.rerolls ?? 0;
+    currentDraftRerollCb = options.onReroll || null;
+    draftOpen = true;
+    choosing = false;
+
+    const titles = {
+      2: 'INITIATION DRAFT',
+      5: 'ELITE VAULT DRAFT',
+      8: 'SANCTUM DRAFT',
+    };
+    if (draftSubtitle) draftSubtitle.textContent = `ROOM ${String(roomNum).padStart(2, '0')} CLEARED`;
+    if (draftTitle) draftTitle.textContent = titles[roomNum] || 'OVERDRIVE DRAFT';
+
+    updateRerollsHud(currentDraftRerolls);
+    renderDraftCards(cards, currentDraftOwnedIds);
+    draftOverlay?.classList.remove('hidden');
   }
 
   function updatePacingHud(roomNum, loopCount = 1) {
@@ -657,12 +755,20 @@ export function createDraftAndHudUI(callbacks = {}) {
     }
   }
 
-  function syncActiveMutations(ownedList, getStatusFn) {
+  function syncActiveMutations(ownedList, getStatusFn, activeSynergies = []) {
     if (desktopMutsEl) {
-      if (ownedList.length === 0) {
+      if (ownedList.length === 0 && activeSynergies.length === 0) {
         desktopMutsEl.innerHTML = '<div class="mut-empty">NONE ACQUIRED</div>';
       } else {
-        desktopMutsEl.innerHTML = ownedList
+        const synHtml = activeSynergies
+          .map((s) => `
+            <div class="desktop-synergy-chip">
+              <span class="chip-name">&#9889; ${s.name}</span>
+              <span class="chip-status">DUO</span>
+            </div>
+          `)
+          .join('');
+        const mutHtml = ownedList
           .map((m) => {
             const status = getStatusFn(m.id);
             return `
@@ -673,16 +779,21 @@ export function createDraftAndHudUI(callbacks = {}) {
             `;
           })
           .join('');
+        desktopMutsEl.innerHTML = synHtml + mutHtml;
       }
     }
 
     if (mobileMutsEl) {
-      mobileMutsEl.innerHTML = ownedList
+      const synBadges = activeSynergies
+        .map((s) => `<span class="mobile-synergy-badge">&#9889;${s.name.split(' ')[0].slice(0, 5)}</span>`)
+        .join('');
+      const mutBadges = ownedList
         .map((m) => {
           const short = m.name.split(' ')[0].slice(0, 5);
           return `<span class="mobile-mut-badge" style="border-color:${m.color};color:${m.color}">${short}</span>`;
         })
         .join('');
+      mobileMutsEl.innerHTML = synBadges + mutBadges;
     }
   }
 
@@ -706,7 +817,10 @@ export function createDraftAndHudUI(callbacks = {}) {
     syncRecords,
     setDailyModeBadge,
     updateScoreHud,
+    updateRerollsHud,
     showFlawlessToast,
+    showBannerToast,
+    showSynergyToast,
     setNewBestBadges,
     setOverdriveButtonLoop,
     setRallyAssist,

@@ -72,15 +72,19 @@ export const CROWNS = {
     haloAccent: 0xFFF1F2,
     unlockKey: 'boss_1_clear',
     unlockText: 'Defeat The Arbiter (Room 10)',
-    scoreMult: 1.5,
+    scoreMult: 1.75,
     maxHp: 1,
     bulletCount: 1,
-    bulletRadius: BULLET_CONFIG.radius,
+    bulletRadius: BULLET_CONFIG.radius * 1.2,
     speedMult: 1.0,
+    tier3SpeedMult: 1.15,
+    moveSpeedMult: 1.15,
+    parryRadiusMult: 1.15,
     startTier: 2,
-    bossPostureMult: 1.0,
+    bossPostureMult: 1.35,
     noHealing: true,
-    desc: '1 Max HP (no healing). Every shot fires at Tier 2 Gold — one parry ignites Tier 3 Crimson.'
+    crystallineNovaRadius: 62,
+    desc: '1 Max HP (no healing), +15% Speed & Parry Ring, Tier 2 Gold start (1.2x size), 1.15x T3 speed, 62px Crystalline Nova on kills, 1.35x Boss posture.'
   }
 };
 

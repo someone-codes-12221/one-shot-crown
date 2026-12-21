@@ -133,7 +133,7 @@ export function createDebugConsole(overlayContainer, onToggleCallback) {
     }
   });
 
-  function renderHitboxes(player, bullet, enemies, allSegments, mutationFx, parryScale = 1, boss = null) {
+  function renderHitboxes(player, bullet, enemies, allSegments, mutationFx, parryScale = 1, boss = null, gates = [], orbitals = []) {
     if (!showHitboxes) return;
     hitboxGfx.clear();
 
@@ -217,8 +217,16 @@ export function createDebugConsole(overlayContainer, onToggleCallback) {
       }
     }
 
-    // 6. Mutation FX (Tether Wires & Phantom Mines)
+    // 6. Mutation FX (Tether Wires, Phantom Mines, Echo Slash, Novas) + Gates & Orbitals
     mutationFx?.drawDebugHitboxes?.(hitboxGfx);
+    for (let i = 0; i < gates.length; i++) {
+      const g = gates[i];
+      hitboxGfx.moveTo(g.ax, g.ay).lineTo(g.bx, g.by).stroke({ width: 2.5, color: 0x67E8F9, alpha: 0.9 });
+    }
+    for (let i = 0; i < orbitals.length; i++) {
+      const o = orbitals[i];
+      hitboxGfx.circle(o.x, o.y, 10).stroke({ width: 1.2, color: 0x34D399, alpha: 0.85 });
+    }
   }
 
   function destroy() {

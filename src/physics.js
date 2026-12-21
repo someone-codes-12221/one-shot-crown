@@ -217,39 +217,19 @@ export function checkArmoredRamEnemies(player, enemies, allSegments, onRamHit) {
 }
 
 export function computeParryRedirectAngle(input, player, bullet, bossState = null, rallyAssist = false) {
-  let hasDir = false;
-  let manualAngle = 0;
+  const baseAngle = typeof player.moveAngle === 'number' ? player.moveAngle : -Math.PI / 2;
 
-  if (input.mode === 'pc') {
-    if (Math.hypot(input.rawMoveX, input.rawMoveY) > 0.2) {
-      hasDir = true;
-      manualAngle = Math.atan2(input.rawMoveY, input.rawMoveX);
-    }
-  } else if (Math.hypot(input.moveX, input.moveY) > 0.25) {
-    hasDir = true;
-    manualAngle = Math.atan2(input.moveY, input.moveX);
-  }
-
-  if (!hasDir) {
-    const dx = bullet.x - player.x;
-    const dy = bullet.y - player.y;
-    manualAngle = Math.hypot(dx, dy) >= 2 ? Math.atan2(dy, dx) : player.aimAngle;
-  }
-
-  // Optional Room 10 Rally Lock-On Assist
+  // Optional Room 10 Rally Lock-On Assist (35-deg / 0.62 rad cone around player.moveAngle)
   if (rallyAssist && bossState?.active && bossState.alive) {
     const leadX = bossState.x + bossState.vx * 0.14;
     const bossAngle = Math.atan2(bossState.y - bullet.y, leadX - bullet.x);
-    if (!hasDir) {
-      return bossAngle + (Math.random() * 2 - 1) * 0.022;
-    }
-    const diff = Math.abs(Math.atan2(Math.sin(bossAngle - manualAngle), Math.cos(bossAngle - manualAngle)));
-    if (diff <= (42 * Math.PI) / 180) {
-      return bossAngle + (Math.random() * 2 - 1) * 0.022;
+    const diff = Math.abs(Math.atan2(Math.sin(bossAngle - baseAngle), Math.cos(bossAngle - baseAngle)));
+    if (diff <= 0.62) {
+      return bossAngle + (Math.random() * 2 - 1) * 0.032;
     }
   }
 
-  return manualAngle + (Math.random() * 2 - 1) * 0.06;
+  return baseAngle + (Math.random() * 2 - 1) * 0.085;
 }
 
 export function checkTier3SelfHit(bullet, player) {
@@ -284,8 +264,15 @@ export function checkPlayerEnemyContact(player, enemy) {
 export function checkLanceBeamHit(enemy, player) {
   if (!enemy.alive || enemy.type !== 'LANCE' || !enemy.beamActive) return false;
   const hitR = player.radius + 5;
-  const distSq = pointToSegmentDistSq(player.x, player.y, enemy.x, enemy.y, enemy.beamEndX, enemy.beamEndY);
-  return distSq <= hitR * hitR;
+  if (pointToSegmentDistSq(player.x, player.y, enemy.x, enemy.y, enemy.beamEndX, enemy.beamEndY) <= hitR * hitR) {
+    return true;
+  }
+  if (enemy.isApex && enemy.beamEndX2 !== undefined) {
+    if (pointToSegmentDistSq(player.x, player.y, enemy.x, enemy.y, enemy.beamEndX2, enemy.beamEndY2) <= hitR * hitR) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function checkBossCleaveHit(boss, player) {
@@ -309,11 +296,27 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
     bullet.x += bullet.vx * subDt;
     bullet.y += bullet.vy * subDt;
 
+    if (callbacks?.gates && bullet.isPrimary && (bullet.gateCooldown || 0) <= 0) {
+      for (let g = 0; g < callbacks.gates.length; g++) {
+        const gate = callbacks.gates[g];
+        const gateHitR = r + 6;
+        if (pointToSegmentDistSq(bullet.x, bullet.y, gate.ax, gate.ay, gate.bx, gate.by) <= gateHitR * gateHitR) {
+          callbacks.onGateCross?.(gate, bullet);
+          break;
+        }
+      }
+    }
+
     for (let i = 0; i < allSegments.length; i++) {
       const seg = allSegments[i];
       const hit = closestPointOnSegment(bullet.x, bullet.y, seg);
 
       if (hit.distSq < rSq) {
+        if (seg.pillarId && bullet.isPrimary && !bullet.hostileToPlayer && (bullet.tier >= 2 || bullet.crownId === 'heavy')) {
+          callbacks?.onPillarShatter?.(seg.pillarId, hit.cx, hit.cy);
+          break;
+        }
+
         const dist = Math.sqrt(hit.distSq);
         const pushOut = r - dist + PHYSICS_CONFIG.wallPushBias;
         bullet.x += seg.nx * pushOut;
@@ -347,6 +350,9 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
           bullet.vx = vxTest;
           bullet.vy = vyTest;
 
+          if (seg.pillarId) {
+            callbacks?.onPillarPing?.(seg.pillarId, hit.cx, hit.cy);
+          }
           callbacks?.onWallBounce?.(hit.cx, hit.cy, seg);
         }
       }
@@ -496,6 +502,11 @@ export function stepSecondaryProjectiles(mutationFx, dt, allSegments, enemies, c
       }
     }
     if (destroyed) {
+      if (callbacks?.hasShatterPrism) {
+        const ang = Math.atan2(p.vy, p.vx);
+        mutationFx.spawnGlassShard(p.x, p.y, ang - 0.52);
+        mutationFx.spawnGlassShard(p.x, p.y, ang + 0.52);
+      }
       mutationFx.phantoms.splice(i, 1);
       continue;
     }
@@ -533,6 +544,11 @@ export function stepSecondaryProjectiles(mutationFx, dt, allSegments, enemies, c
           }
         }
         callbacks?.onSecondaryKill?.(e, false);
+        if (callbacks?.hasShatterPrism) {
+          const ang = Math.atan2(p.vy, p.vx);
+          mutationFx.spawnGlassShard(p.x, p.y, ang - 0.52);
+          mutationFx.spawnGlassShard(p.x, p.y, ang + 0.52);
+        }
         mutationFx.phantoms.splice(i, 1);
         break;
       }
@@ -573,11 +589,12 @@ export function stepSecondaryProjectiles(mutationFx, dt, allSegments, enemies, c
     }
   }
 
-  // 3. Tether Wire laser segments
+  // 3. Tether Wire laser segments (+ Tesla Fence synergy)
+  const wirePad = callbacks?.hasTeslaFence ? 12 : 3;
   for (let w = 0; w < mutationFx.wires.length; w++) {
     const wire = mutationFx.wires[w];
     if (boss?.active && boss.alive) {
-      const bHitR = boss.radius + 3;
+      const bHitR = boss.radius + wirePad;
       if (pointToSegmentDistSq(boss.x, boss.y, wire.x1, wire.y1, wire.x2, wire.y2) <= bHitR * bHitR) {
         callbacks?.onBossPassiveChip?.('tether_wire');
       }
@@ -585,17 +602,61 @@ export function stepSecondaryProjectiles(mutationFx, dt, allSegments, enemies, c
     for (let j = 0; j < enemies.length; j++) {
       const e = enemies[j];
       if (!e.alive || e.spawningTimer > 0) continue;
-      const hitR = e.radius + 3;
+      const hitR = e.radius + wirePad;
       if (pointToSegmentDistSq(e.x, e.y, wire.x1, wire.y1, wire.x2, wire.y2) <= hitR * hitR) {
         callbacks?.onSecondaryKill?.(e, false);
       }
     }
+
+    if (callbacks?.hasTeslaFence) {
+      wire.joltTimer = (wire.joltTimer || 0) + dt;
+      if (wire.joltTimer >= 0.40) {
+        wire.joltTimer = 0;
+        const mx = (wire.x1 + wire.x2) * 0.5;
+        const my = (wire.y1 + wire.y2) * 0.5;
+        if (boss?.active && boss.alive && Math.hypot(boss.x - mx, boss.y - my) <= 56 + boss.radius) {
+          if (callbacks?.onBossPassiveChip?.('tesla_fence')) {
+            mutationFx.spawnStaticBolt(mx, my, boss.x, boss.y);
+          }
+        }
+        for (let j = 0; j < enemies.length; j++) {
+          const e = enemies[j];
+          if (!e.alive || e.spawningTimer > 0) continue;
+          if (Math.hypot(e.x - mx, e.y - my) <= 56 + e.radius) {
+            mutationFx.spawnStaticBolt(mx, my, e.x, e.y);
+            e.zapHits = (e.zapHits || 0) + 1;
+            if (e.zapHits >= 2) callbacks?.onSecondaryKill?.(e, false);
+            else e.stunTimer = Math.max(e.stunTimer || 0, 0.3);
+          }
+        }
+      }
+    }
   }
 
-  // 4. Phantom Trail Mines
+  // 4. Phantom Trail Mines (+ Singularity Mine synergy)
   for (let i = mutationFx.mines.length - 1; i >= 0; i--) {
     const m = mutationFx.mines[i];
     m.life -= dt;
+    if (callbacks?.hasSingularityMine && callbacks?.isYanking && callbacks?.gravityTarget) {
+      const gx = callbacks.gravityTarget.x - m.x;
+      const gy = callbacks.gravityTarget.y - m.y;
+      const gDist = Math.hypot(gx, gy);
+      if (gDist > 8) {
+        m.x += (gx / gDist) * 240 * dt;
+        m.y += (gy / gDist) * 240 * dt;
+      }
+      for (let k = i - 1; k >= 0; k--) {
+        const other = mutationFx.mines[k];
+        if (Math.hypot(other.x - m.x, other.y - m.y) <= 28) {
+          m.blastRadius = 105;
+          m.isSingularity = true;
+          mutationFx.mines.splice(k, 1);
+          i--;
+          m.life = 0;
+          break;
+        }
+      }
+    }
     let detonate = m.life <= 0;
     if (!detonate && boss?.active && boss.alive) {
       if (Math.hypot(boss.x - m.x, boss.y - m.y) <= m.radius + boss.radius) {
@@ -613,6 +674,10 @@ export function stepSecondaryProjectiles(mutationFx, dt, allSegments, enemies, c
       }
     }
     if (detonate) {
+      if (callbacks?.hasSingularityMine && callbacks?.isYanking && !m.isSingularity) {
+        m.blastRadius = 105;
+        m.isSingularity = true;
+      }
       callbacks?.onMineDetonate?.(m);
       if (boss?.active && boss.alive && Math.hypot(boss.x - m.x, boss.y - m.y) <= m.blastRadius + boss.radius) {
         callbacks?.onBossPassiveChip?.('phantom_trail');
@@ -625,6 +690,89 @@ export function stepSecondaryProjectiles(mutationFx, dt, allSegments, enemies, c
         }
       }
       mutationFx.mines.splice(i, 1);
+    }
+  }
+
+  // 5. Echo Slash Waves (+ Railwave Overdrive synergy)
+  if (mutationFx.echoSlashes) {
+    for (let i = mutationFx.echoSlashes.length - 1; i >= 0; i--) {
+      const ew = mutationFx.echoSlashes[i];
+      ew.life -= dt;
+      if (ew.life <= 0) {
+        mutationFx.echoSlashes.splice(i, 1);
+        continue;
+      }
+      ew.x += ew.vx * dt;
+      ew.y += ew.vy * dt;
+
+      if (ew.canReflect && ew.bouncesLeft > 0) {
+        for (let sIdx = 0; sIdx < allSegments.length; sIdx++) {
+          const seg = allSegments[sIdx];
+          const hit = closestPointOnSegment(ew.x, ew.y, seg);
+          if (hit.distSq < 18 * 18) {
+            ew.bouncesLeft--;
+            ew.x += seg.nx * (18 - Math.sqrt(hit.distSq) + 1);
+            ew.y += seg.ny * (18 - Math.sqrt(hit.distSq) + 1);
+            const vn = ew.vx * seg.nx + ew.vy * seg.ny;
+            if (vn < 0) {
+              ew.vx -= 2 * vn * seg.nx;
+              ew.vy -= 2 * vn * seg.ny;
+              ew.angle = Math.atan2(ew.vy, ew.vx);
+            }
+            break;
+          }
+        }
+      }
+
+      if (boss?.active && boss.alive && Math.hypot(boss.x - ew.x, boss.y - ew.y) <= ew.halfWidth + boss.radius) {
+        callbacks?.onBossPassiveChip?.('echo_slash', 0.30);
+      }
+
+      for (let j = 0; j < enemies.length; j++) {
+        const e = enemies[j];
+        if (!e.alive || e.spawningTimer > 0) continue;
+        if (ew.hitIds.has(e.uid)) continue;
+        if (Math.hypot(e.x - ew.x, e.y - ew.y) <= ew.halfWidth + e.radius) {
+          ew.hitIds.add(e.uid);
+          if (e.type === 'AEGIS' && !ew.shatterAegis) {
+            const nx = (e.x - ew.x) / (Math.hypot(e.x - ew.x, e.y - ew.y) || 1);
+            const ny = (e.y - ew.y) / (Math.hypot(e.x - ew.x, e.y - ew.y) || 1);
+            e.x += nx * 36;
+            e.y += ny * 36;
+            e.stunTimer = Math.max(e.stunTimer || 0, 0.35);
+          } else {
+            callbacks?.onSecondaryKill?.(e, e.type === 'AEGIS');
+          }
+        }
+      }
+    }
+  }
+
+  // 6. Glass Crown Crystalline Nova Rings
+  if (mutationFx.novaRings) {
+    for (let i = mutationFx.novaRings.length - 1; i >= 0; i--) {
+      const nv = mutationFx.novaRings[i];
+      nv.life -= dt;
+      if (!nv.didHit) {
+        nv.didHit = true;
+        if (boss?.active && boss.alive && Math.hypot(boss.x - nv.x, boss.y - nv.y) <= nv.radius + boss.radius) {
+          callbacks?.onBossPassiveChip?.('glass_nova', 0.35);
+        }
+        for (let j = 0; j < enemies.length; j++) {
+          const e = enemies[j];
+          if (!e.alive || e.spawningTimer > 0) continue;
+          if (Math.hypot(e.x - nv.x, e.y - nv.y) <= nv.radius + e.radius) {
+            if (e.type === 'AEGIS') {
+              e.stunTimer = Math.max(e.stunTimer || 0, 0.4);
+            } else {
+              callbacks?.onSecondaryKill?.(e, false);
+            }
+          }
+        }
+      }
+      if (nv.life <= 0) {
+        mutationFx.novaRings.splice(i, 1);
+      }
     }
   }
 }

@@ -11,7 +11,7 @@ import {
   PARRY_CONFIG,
   INPUT_CONFIG,
 } from './config.js';
-import { getArenaLayout } from './arenas.js';
+import { getArenaLayout, buildPolygonSegments, makeDiamond } from './arenas.js';
 
 function flattenPoints(pts) {
   const flat = [];
@@ -183,6 +183,100 @@ export function buildArenaContainer() {
   container.addChild(flashContainer);
 
   let activeSegments = WALL_SEGMENTS;
+  let activeGates = [];
+  let activePillars = [];
+  let dynamicSegments = [];
+  const gateFlashTimers = {};
+  const propsGfx = new PIXI.Graphics();
+  container.addChild(propsGfx);
+
+  function rebuildDynamicSegments() {
+    dynamicSegments = [];
+    let segId = 400;
+    for (const p of activePillars) {
+      const poly = makeDiamond(p.cx, p.cy, p.r || 24, (p.r || 24) * 1.15);
+      const segs = buildPolygonSegments(poly, segId, { pillarId: p.id });
+      segId += segs.length;
+      dynamicSegments.push(...segs);
+    }
+  }
+
+  function setProps(gatesDef = [], pillarsDef = []) {
+    activeGates = gatesDef.map((g) => ({ ...g }));
+    activePillars = pillarsDef.map((p) => ({ ...p }));
+    rebuildDynamicSegments();
+  }
+
+  function addDynamicGate(g) {
+    activeGates.push({ ...g });
+  }
+
+  function addDynamicPillar(p) {
+    activePillars.push({ ...p });
+    rebuildDynamicSegments();
+  }
+
+  function shatterPillar(pillarId) {
+    const idx = activePillars.findIndex((p) => p.id === pillarId);
+    if (idx === -1) return null;
+    const removed = activePillars[idx];
+    activePillars.splice(idx, 1);
+    rebuildDynamicSegments();
+    return { cx: removed.cx, cy: removed.cy };
+  }
+
+  function triggerGateFlash(gateId) {
+    gateFlashTimers[gateId] = 0.25;
+  }
+
+  function renderProps(dt, elapsed) {
+    propsGfx.clear();
+    for (const g of activeGates) {
+      if (gateFlashTimers[g.id] > 0) {
+        gateFlashTimers[g.id] = Math.max(0, gateFlashTimers[g.id] - dt);
+      }
+      const flash = gateFlashTimers[g.id] || 0;
+      const col = flash > 0 ? COLORS.playerArmor : 0x67E8F9;
+      const pulse = 0.55 + Math.sin(elapsed * 8) * 0.25;
+
+      propsGfx
+        .moveTo(g.ax, g.ay)
+        .lineTo(g.bx, g.by)
+        .stroke({ width: flash > 0 ? 5 : 2.2, color: col, alpha: flash > 0 ? 0.95 : pulse });
+      propsGfx
+        .moveTo(g.ax, g.ay)
+        .lineTo(g.bx, g.by)
+        .stroke({ width: 1, color: COLORS.coreAccent, alpha: 0.7 });
+
+      // Pylons
+      propsGfx
+        .circle(g.ax, g.ay, 7)
+        .fill({ color: COLORS.enemyDark })
+        .stroke({ width: 1.5, color: COLORS.coreAccent });
+      propsGfx
+        .circle(g.bx, g.by, 7)
+        .fill({ color: COLORS.enemyDark })
+        .stroke({ width: 1.5, color: COLORS.coreAccent });
+    }
+
+    for (const p of activePillars) {
+      const rx = p.r || 24;
+      const ry = rx * 1.15;
+      propsGfx
+        .poly([p.cx, p.cy - ry, p.cx - rx, p.cy, p.cx, p.cy + ry, p.cx + rx, p.cy])
+        .fill({ color: COLORS.obstacleFill })
+        .stroke({ width: 2.2, color: COLORS.coreAccent, alpha: 0.85 });
+
+      const veinAlpha = 0.55 + Math.sin(elapsed * 5 + p.cx) * 0.3;
+      propsGfx
+        .moveTo(p.cx - rx * 0.45, p.cy - ry * 0.2)
+        .lineTo(p.cx, p.cy + 2)
+        .lineTo(p.cx + rx * 0.5, p.cy - ry * 0.15)
+        .moveTo(p.cx, p.cy + 2)
+        .lineTo(p.cx - rx * 0.2, p.cy + ry * 0.55)
+        .stroke({ width: 1.4, color: COLORS.tier3, alpha: veinAlpha });
+    }
+  }
 
   function setLayout(layoutKey) {
     const layout = getArenaLayout(layoutKey);
@@ -237,7 +331,15 @@ export function buildArenaContainer() {
   return {
     container,
     setLayout,
-    getActiveSegments: () => activeSegments,
+    setProps,
+    addDynamicGate,
+    addDynamicPillar,
+    shatterPillar,
+    triggerGateFlash,
+    renderProps,
+    getActiveSegments: () => activeSegments.concat(dynamicSegments),
+    getActiveGates: () => activeGates,
+    getActivePillars: () => activePillars,
     triggerWallFlash,
     updateWallFlashes,
   };
@@ -264,8 +366,9 @@ export function createPlayerRig() {
   const parryRing = new PIXI.Container();
   const outerDangerRing = new PIXI.Graphics();
   const innerRing = new PIXI.Graphics();
+  const moveTickGfx = new PIXI.Graphics();
 
-  function drawRings(dangerWarning, parryPulseScale, ringRadiusMult = 1) {
+  function drawRings(dangerWarning, parryPulseScale, ringRadiusMult = 1, moveAngle = -Math.PI / 2, inFlight = false, parryReady = false) {
     outerDangerRing.clear();
     const outerR = PARRY_CONFIG.outerDangerRadius;
     const dashCount = 36;
@@ -296,11 +399,31 @@ export function createPlayerRig() {
         .lineTo(cos * (innerR + 5), sin * (innerR + 5));
     }
     innerRing.stroke({ width: 1.8, color: COLORS.wallEdge, alpha: 0.3 });
+
+    moveTickGfx.clear();
+    if (inFlight) {
+      const cos = Math.cos(moveAngle);
+      const sin = Math.sin(moveAngle);
+      const px = -sin;
+      const py = cos;
+      const tipR = innerR + 10;
+      const baseR = innerR - 2;
+      const tickCol = dangerWarning ? COLORS.tier3 : parryReady ? COLORS.coreAccent : COLORS.playerArmor;
+      moveTickGfx
+        .poly([
+          cos * tipR, sin * tipR,
+          cos * baseR + px * 5.5, sin * baseR + py * 5.5,
+          cos * (baseR + 3), sin * (baseR + 3),
+          cos * baseR - px * 5.5, sin * baseR - py * 5.5,
+        ])
+        .fill({ color: tickCol, alpha: parryReady || dangerWarning ? 0.96 : 0.72 });
+    }
   }
   drawRings(false, 1);
   parryRing.addChild(outerDangerRing);
   parryRing.addChild(innerRing);
   root.addChild(parryRing);
+  root.addChild(moveTickGfx);
 
   // 3. Unified Upper Body (+X forward, rotates smoothly to aimAngle)
   const upperBody = new PIXI.Container();
@@ -877,12 +1000,24 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
           .moveTo(enemy.x, enemy.y)
           .lineTo(enemy.beamEndX, enemy.beamEndY)
           .stroke({ width: 1.4, color: COLORS.tier3, alpha: 0.45 });
+        if (enemy.isApex && enemy.beamEndX2 !== undefined) {
+          beamGfx
+            .moveTo(enemy.x, enemy.y)
+            .lineTo(enemy.beamEndX2, enemy.beamEndY2)
+            .stroke({ width: 1.4, color: COLORS.coreAccent, alpha: 0.5 });
+        }
       } else if (enemy.aiState === 'lock') {
         const vib = (Math.random() - 0.5) * 2;
         beamGfx
           .moveTo(enemy.x + vib, enemy.y + vib)
           .lineTo(enemy.beamEndX, enemy.beamEndY)
           .stroke({ width: 2.4, color: COLORS.playerArmor, alpha: 0.9 });
+        if (enemy.isApex && enemy.beamEndX2 !== undefined) {
+          beamGfx
+            .moveTo(enemy.x + vib, enemy.y + vib)
+            .lineTo(enemy.beamEndX2, enemy.beamEndY2)
+            .stroke({ width: 2.4, color: COLORS.playerArmor, alpha: 0.9 });
+        }
       } else if (enemy.aiState === 'fire') {
         beamGfx
           .moveTo(enemy.x, enemy.y)
@@ -892,6 +1027,16 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
           .moveTo(enemy.x, enemy.y)
           .lineTo(enemy.beamEndX, enemy.beamEndY)
           .stroke({ width: 4.5, color: COLORS.playerArmor, alpha: 1 });
+        if (enemy.isApex && enemy.beamEndX2 !== undefined) {
+          beamGfx
+            .moveTo(enemy.x, enemy.y)
+            .lineTo(enemy.beamEndX2, enemy.beamEndY2)
+            .stroke({ width: 12, color: COLORS.tier3, alpha: 0.72 });
+          beamGfx
+            .moveTo(enemy.x, enemy.y)
+            .lineTo(enemy.beamEndX2, enemy.beamEndY2)
+            .stroke({ width: 4.5, color: COLORS.playerArmor, alpha: 1 });
+        }
       }
     } else if (type === 'VEX') {
       root.rotation = 0;
@@ -912,6 +1057,17 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
           .lineTo(endX, endY)
           .stroke({ width: 1.8, color: COLORS.hostileOrange, alpha: 0.78 });
       }
+    }
+
+    if (enemy.isApex) {
+      const pipY = enemy.y - enemy.radius - 11 + Math.sin(elapsed * 5) * 1.5;
+      beamGfx
+        .poly([enemy.x, pipY - 5, enemy.x + 5, pipY, enemy.x, pipY + 5, enemy.x - 5, pipY])
+        .fill({ color: COLORS.coreAccent })
+        .stroke({ width: 1, color: COLORS.playerArmor });
+      beamGfx
+        .circle(enemy.x, enemy.y, enemy.radius + 3)
+        .stroke({ width: 1.2, color: COLORS.coreAccent, alpha: 0.55 });
     }
   }
 
@@ -1292,6 +1448,8 @@ export function createMutationFxLayer(worldContainer) {
   const afterimageGfx = new PIXI.Graphics();
   const phantomGfx = new PIXI.Graphics();
   const shardGfx = new PIXI.Graphics();
+  const echoGfx = new PIXI.Graphics();
+  const orbitalGfx = new PIXI.Graphics();
 
   layer.addChild(wellGfx);
   layer.addChild(wireGfx);
@@ -1301,14 +1459,19 @@ export function createMutationFxLayer(worldContainer) {
   layer.addChild(boltGfx);
   layer.addChild(phantomGfx);
   layer.addChild(shardGfx);
+  layer.addChild(echoGfx);
+  layer.addChild(orbitalGfx);
 
   const wires = []; // max 4
   const phantoms = []; // max 12
   const shards = []; // max 18
   const mines = []; // max 10
+  const echoSlashes = []; // max 4
+  const novaRings = []; // max 6
   const bolts = [];
   const rings = [];
   const afterimages = [];
+  const phantomCuts = [];
   let wellState = { active: false, x: 0, y: 0 };
 
   function spawnTetherWire(x1, y1, x2, y2) {
@@ -1389,14 +1552,64 @@ export function createMutationFxLayer(worldContainer) {
     wellState = { active: true, x, y };
   }
 
+  function spawnEchoSlash(x, y, angle, hasRailwave = false) {
+    if (echoSlashes.length >= 4) echoSlashes.shift();
+    const speed = 620;
+    echoSlashes.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      angle,
+      halfWidth: hasRailwave ? 74 : 55,
+      canReflect: !!hasRailwave,
+      bouncesLeft: hasRailwave ? 1 : 0,
+      shatterAegis: !!hasRailwave,
+      life: 0.40,
+      maxLife: 0.40,
+      hitIds: new Set(),
+    });
+  }
+
+  function spawnNovaRing(x, y, radius = 62) {
+    if (novaRings.length >= 6) novaRings.shift();
+    novaRings.push({ x, y, radius, life: 0.28, maxLife: 0.28, didHit: false });
+  }
+
+  function spawnPhantomStepCut(x1, y1, x2, y2) {
+    phantomCuts.push({ x1, y1, x2, y2, life: 0.28, maxLife: 0.28 });
+  }
+
+  function renderCrownOrbitals(orbitalsList, isSolar = false) {
+    orbitalGfx.clear();
+    const col = isSolar ? COLORS.coreAccent : 0x34D399;
+    for (const o of orbitalsList) {
+      const a = o.angle;
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      orbitalGfx
+        .poly([
+          o.x + cos * 8, o.y + sin * 8,
+          o.x - sin * 4, o.y + cos * 4,
+          o.x - cos * 4, o.y - sin * 4,
+          o.x + sin * 4, o.y - cos * 4,
+        ])
+        .fill({ color: col })
+        .stroke({ width: 1, color: COLORS.playerArmor });
+    }
+  }
+
   function clearAll() {
     wires.length = 0;
     phantoms.length = 0;
     shards.length = 0;
     mines.length = 0;
+    echoSlashes.length = 0;
+    novaRings.length = 0;
     bolts.length = 0;
     rings.length = 0;
     afterimages.length = 0;
+    phantomCuts.length = 0;
     wellState.active = false;
     wireGfx.clear();
     mineGfx.clear();
@@ -1406,6 +1619,8 @@ export function createMutationFxLayer(worldContainer) {
     afterimageGfx.clear();
     phantomGfx.clear();
     shardGfx.clear();
+    echoGfx.clear();
+    orbitalGfx.clear();
   }
 
   function render(dt, elapsed) {
@@ -1523,6 +1738,67 @@ export function createMutationFxLayer(worldContainer) {
         .stroke({ width: 1.8, color: 0x2DD4BF, alpha });
     }
 
+    // Phantom Step Cuts
+    for (let i = phantomCuts.length - 1; i >= 0; i--) {
+      const c = phantomCuts[i];
+      c.life -= dt;
+      if (c.life <= 0) {
+        phantomCuts.splice(i, 1);
+        continue;
+      }
+      const alpha = c.life / c.maxLife;
+      afterimageGfx
+        .moveTo(c.x1, c.y1)
+        .lineTo(c.x2, c.y2)
+        .stroke({ width: 5 * alpha, color: 0x2DD4BF, alpha: 0.85 * alpha });
+      afterimageGfx
+        .moveTo(c.x1, c.y1)
+        .lineTo(c.x2, c.y2)
+        .stroke({ width: 1.8 * alpha, color: COLORS.playerArmor, alpha });
+    }
+
+    // Echo Slash Crescent Waves
+    echoGfx.clear();
+    for (const ew of echoSlashes) {
+      const alpha = Math.min(1, ew.life / ew.maxLife);
+      const col = ew.shatterAegis ? COLORS.coreAccent : 0xF472B6;
+      const pts = [];
+      const steps = 8;
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const a = ew.angle + (t - 0.5) * 1.4;
+        const r = ew.halfWidth * 0.9;
+        pts.push(ew.x + Math.cos(a) * r, ew.y + Math.sin(a) * r);
+      }
+      for (let k = steps; k >= 0; k--) {
+        const t = k / steps;
+        const a = ew.angle + (t - 0.5) * 1.4;
+        const r = ew.halfWidth * 0.65;
+        pts.push(ew.x + Math.cos(a) * r, ew.y + Math.sin(a) * r);
+      }
+      echoGfx
+        .poly(pts)
+        .fill({ color: col, alpha: 0.72 * alpha })
+        .stroke({ width: 1.4, color: COLORS.playerArmor, alpha: 0.9 * alpha });
+    }
+
+    // Glass Crystalline Nova Rings
+    for (const nv of novaRings) {
+      const p = 1 - nv.life / nv.maxLife;
+      const r = nv.radius * (0.35 + p * 0.65);
+      const oct = [];
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        oct.push(nv.x + Math.cos(a) * r, nv.y + Math.sin(a) * r);
+      }
+      ringGfx
+        .poly(oct)
+        .stroke({ width: 2.6 * (1 - p) + 0.6, color: 0xFB7185, alpha: 0.9 * (1 - p) });
+      ringGfx
+        .poly(oct)
+        .stroke({ width: 1.1, color: COLORS.playerArmor, alpha: 0.85 * (1 - p) });
+    }
+
     // Gravity Well Ring
     wellGfx.clear();
     if (wellState.active) {
@@ -1546,6 +1822,12 @@ export function createMutationFxLayer(worldContainer) {
       hitboxGfx.circle(m.x, m.y, m.radius).stroke({ width: 1, color: 0xFB7185, alpha: 0.7 });
       hitboxGfx.circle(m.x, m.y, m.blastRadius).stroke({ width: 1, color: 0xFB7185, alpha: 0.35 });
     }
+    for (const ew of echoSlashes) {
+      hitboxGfx.circle(ew.x, ew.y, ew.halfWidth).stroke({ width: 1.2, color: 0xF472B6, alpha: 0.75 });
+    }
+    for (const nv of novaRings) {
+      hitboxGfx.circle(nv.x, nv.y, nv.radius).stroke({ width: 1.2, color: 0xFB7185, alpha: 0.75 });
+    }
   }
 
   return {
@@ -1553,10 +1835,16 @@ export function createMutationFxLayer(worldContainer) {
     phantoms,
     shards,
     mines,
+    echoSlashes,
+    novaRings,
     spawnTetherWire,
     spawnPrismPhantom,
     spawnGlassShard,
     spawnPhantomMine,
+    spawnEchoSlash,
+    spawnNovaRing,
+    spawnPhantomStepCut,
+    renderCrownOrbitals,
     spawnStaticBolt,
     spawnShockRing,
     spawnBlinkAfterimages,

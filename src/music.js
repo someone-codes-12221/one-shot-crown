@@ -64,6 +64,19 @@ export function createMusicEngine() {
   let drumSynth = null;
 
   let activeSequences = [];
+  let voiceLastTime = new WeakMap();
+
+  function safeVoice(synth, note, dur, time) {
+    if (!synth || !note) return;
+    try {
+      const prev = voiceLastTime.get(synth) ?? -1;
+      if (time < prev + 0.004) return;
+      voiceLastTime.set(synth, time);
+      synth.triggerAttackRelease(note, dur, time);
+    } catch {
+      // Guarded against Tone monotonic errors
+    }
+  }
 
   function getTransport() {
     return Tone.getTransport ? Tone.getTransport() : Tone.Transport;
@@ -125,6 +138,7 @@ export function createMusicEngine() {
       }
     }
     activeSequences = [];
+    voiceLastTime = new WeakMap();
   }
 
   function applyGainState() {
@@ -165,35 +179,35 @@ export function createMusicEngine() {
       if (trackName === 'title') {
         transport.bpm.value = 106;
         const seqMel = new Tone.Sequence((time, note) => {
-          if (note) leadSynth.triggerAttackRelease(note, '8n', time);
+          safeVoice(leadSynth, note, '8n', time);
         }, TITLE_MELODY, '8n').start(0);
 
         const seqBass = new Tone.Sequence((time, note) => {
-          if (note) bassSynth.triggerAttackRelease(note, '4n', time);
+          safeVoice(bassSynth, note, '4n', time);
         }, TITLE_BASS, '8n').start(0);
 
         const seqPad = new Tone.Sequence((time, idx) => {
-          if (idx === 0) padSynth.triggerAttackRelease(['D3', 'F3', 'A3'], '2n', time);
-          else if (idx === 8) padSynth.triggerAttackRelease(['Bb2', 'D3', 'F3'], '2n', time);
+          if (idx === 0) safeVoice(padSynth, ['D3', 'F3', 'A3'], '2n', time);
+          else if (idx === 8) safeVoice(padSynth, ['Bb2', 'D3', 'F3'], '2n', time);
         }, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], '8n').start(0);
 
         activeSequences.push(seqMel, seqBass, seqPad);
       } else if (trackName === 'combat') {
         transport.bpm.value = 134;
         const seqBass = new Tone.Sequence((time, note) => {
-          if (note) bassSynth.triggerAttackRelease(note, '16n', time);
+          safeVoice(bassSynth, note, '16n', time);
         }, COMBAT_BASS, '8n').start(0);
 
         const seqLead = new Tone.Sequence((time, note) => {
-          if (note) leadSynth.triggerAttackRelease(note, '8n', time);
+          safeVoice(leadSynth, note, '8n', time);
         }, COMBAT_LEAD, '8n').start(0);
 
         const seqArp = new Tone.Sequence((time, note) => {
-          if (note && overdriveActive) arpSynth.triggerAttackRelease(note, '16n', time);
+          if (overdriveActive) safeVoice(arpSynth, note, '16n', time);
         }, COMBAT_ARP, '16n').start(0);
 
         const seqDrum = new Tone.Sequence((time, step) => {
-          if (step === 0 || step === 4) drumSynth.triggerAttackRelease('D1', '16n', time);
+          if (step === 0 || step === 4) safeVoice(drumSynth, 'D1', '16n', time);
         }, [0, 1, 2, 3, 4, 5, 6, 7], '8n').start(0);
 
         activeSequences.push(seqBass, seqLead, seqArp, seqDrum);
@@ -206,35 +220,35 @@ export function createMusicEngine() {
         const kickPitch = isPhase3 ? 'E1' : 'D1';
 
         const seqBass = new Tone.Sequence((time, note) => {
-          if (note) bassSynth.triggerAttackRelease(note, '16n', time);
+          safeVoice(bassSynth, note, '16n', time);
         }, bassNotes, '8n').start(0);
 
         const seqLead = new Tone.Sequence((time, note) => {
-          if (note) leadSynth.triggerAttackRelease(note, '16n', time);
+          safeVoice(leadSynth, note, '16n', time);
         }, leadNotes, '8n').start(0);
 
         const seqArp = new Tone.Sequence((time, note) => {
-          if (note) arpSynth.triggerAttackRelease(note, '16n', time);
+          safeVoice(arpSynth, note, '16n', time);
         }, arpNotes, '16n').start(0);
 
         const seqDrum = new Tone.Sequence((time, step) => {
-          if (step % 2 === 0) drumSynth.triggerAttackRelease(kickPitch, '16n', time);
+          if (step % 2 === 0) safeVoice(drumSynth, kickPitch, '16n', time);
         }, [0, 1, 2, 3, 4, 5, 6, 7], '8n').start(0);
 
         activeSequences.push(seqBass, seqLead, seqArp, seqDrum);
       } else if (trackName === 'victory') {
         transport.bpm.value = 120;
         const seqMel = new Tone.Sequence((time, note) => {
-          if (note) leadSynth.triggerAttackRelease(note, '4n', time);
+          safeVoice(leadSynth, note, '4n', time);
         }, VICTORY_MELODY, '8n').start(0);
 
         const seqBass = new Tone.Sequence((time, note) => {
-          if (note) bassSynth.triggerAttackRelease(note, '4n', time);
+          safeVoice(bassSynth, note, '4n', time);
         }, VICTORY_BASS, '8n').start(0);
 
         const seqPad = new Tone.Sequence((time, idx) => {
-          if (idx === 0) padSynth.triggerAttackRelease(['D3', 'F#3', 'A3'], '2n', time);
-          else if (idx === 8) padSynth.triggerAttackRelease(['A2', 'C#3', 'E3'], '2n', time);
+          if (idx === 0) safeVoice(padSynth, ['D3', 'F#3', 'A3'], '2n', time);
+          else if (idx === 8) safeVoice(padSynth, ['A2', 'C#3', 'E3'], '2n', time);
         }, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], '8n').start(0);
 
         activeSequences.push(seqMel, seqBass, seqPad);
