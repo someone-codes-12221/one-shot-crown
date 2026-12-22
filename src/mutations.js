@@ -643,7 +643,8 @@ export function createMutationManager(hookBus) {
       }
     }
 
-    while (picked.length < maxCards && available.length > 0) {
+    let guard = 0;
+    while (picked.length < maxCards && available.length > 0 && ++guard < 64) {
       // Cursed cards can appear from Room 2 onward at ~18% slot chance
       const allowCursed = roomNum >= 2;
       const nonCursed = available.filter((m) => m.rarity !== 'CURSED');

@@ -114,6 +114,11 @@ export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecree
     speedScale,
     facing: Math.PI * 0.5,
     alive: true,
+    dead: false,
+    hp: 1,
+    squashX: 1,
+    squashY: 1,
+    shield: type === 'AEGIS',
     spawningTimer: ENEMY_CONFIG.spawnTelegraphDuration,
     popTimer: 0,
     hitCooldown: 0,
@@ -137,6 +142,8 @@ export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecree
     base.aimAngle = Math.PI * 0.5;
     base.beamEndX = x;
     base.beamEndY = y;
+    base.beamEndX2 = x;
+    base.beamEndY2 = y;
     base.beamActive = false;
     base.caliperOpen = 0;
   } else if (type === 'VEX') {
@@ -151,7 +158,8 @@ export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecree
 }
 
 export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt, elapsed, callbacks) {
-  if (!enemy.alive) return;
+  if (!enemy || !enemy.alive || enemy.dead || (enemy.hp !== undefined && enemy.hp <= 0)) return;
+  if (!Number.isFinite(dt) || dt <= 0) return;
 
   if (enemy.hitCooldown > 0) {
     enemy.hitCooldown = Math.max(0, enemy.hitCooldown - dt);
@@ -390,6 +398,12 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
 
   enemy.x += (enemy.vx + sepX) * dt;
   enemy.y += (enemy.vy + sepY) * dt;
+  if (!Number.isFinite(enemy.x) || !Number.isFinite(enemy.y)) {
+    enemy.x = ARENA_WIDTH * 0.5;
+    enemy.y = ARENA_HEIGHT * 0.3;
+    enemy.vx = 0;
+    enemy.vy = 0;
+  }
   resolveCircleArenaSegments(enemy, allSegments);
 
   enemy.rig.updateSpawnTelegraph(false, 1, enemy.x, enemy.y, enemy.facing, elapsed);

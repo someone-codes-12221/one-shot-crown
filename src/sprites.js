@@ -176,7 +176,7 @@ export function buildArenaContainer(renderer = null) {
 
   function clearFloorScars(r = null) {
     const rend = r || storedRenderer;
-    if (!rend || !floorRT) return;
+    if (!rend || !floorRT || floorRT.destroyed) return;
     storedRenderer = rend;
     try {
       rend.render({ container: emptyContainer, target: floorRT, clear: true });
@@ -185,7 +185,7 @@ export function buildArenaContainer(renderer = null) {
 
   function stampToFloor(r = null) {
     const rend = r || storedRenderer;
-    if (!rend || !floorRT) return;
+    if (!rend || !floorRT || floorRT.destroyed || !stampGfx || stampGfx.destroyed) return;
     storedRenderer = rend;
     try {
       rend.render({ container: stampGfx, target: floorRT, clear: false });
@@ -193,6 +193,7 @@ export function buildArenaContainer(renderer = null) {
   }
 
   function stampKillScar(x, y, vx = 0, vy = 0, r = null) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !stampGfx || stampGfx.destroyed) return;
     stampGfx.clear();
     const speed = Math.hypot(vx, vy);
     const angle = speed > 1 ? Math.atan2(vy, vx) : Math.random() * Math.PI * 2;
@@ -233,6 +234,7 @@ export function buildArenaContainer(renderer = null) {
   }
 
   function stampBeamScar(x1, y1, x2, y2, r = null) {
+    if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2) || !stampGfx || stampGfx.destroyed) return;
     stampGfx.clear();
     stampGfx
       .moveTo(x1, y1).lineTo(x2, y2)
@@ -250,6 +252,7 @@ export function buildArenaContainer(renderer = null) {
   }
 
   function stampCraterScar(cx, cy, r = null) {
+    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !stampGfx || stampGfx.destroyed) return;
     stampGfx.clear();
     const radius = 34;
     stampGfx.circle(cx, cy, radius).fill({ color: 0x050507, alpha: 0.26 });
@@ -267,6 +270,7 @@ export function buildArenaContainer(renderer = null) {
   }
 
   function stampBossScar(x1, y1, x2, y2, isBreak = false, r = null) {
+    if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2) || !stampGfx || stampGfx.destroyed) return;
     stampGfx.clear();
     if (isBreak) {
       stampCraterScar(x1, y1, r);
@@ -324,10 +328,14 @@ export function buildArenaContainer(renderer = null) {
   }
 
   function updateWallRecoil(dt) {
-    if (!wallRecoilDirty) return;
+    if (!wallRecoilDirty || !Number.isFinite(dt) || dt <= 0) return;
     let anyActive = false;
     for (let i = 0; i < wallRecoilState.length; i++) {
       const st = wallRecoilState[i];
+      if (!Number.isFinite(st.offset) || !Number.isFinite(st.vel)) {
+        st.offset = 0;
+        st.vel = 0;
+      }
       if (st.flash > 0) {
         st.flash = Math.max(0, st.flash - dt * 6);
         anyActive = true;
@@ -336,7 +344,7 @@ export function buildArenaContainer(renderer = null) {
         const force = -520 * st.offset - 26 * st.vel;
         st.vel += force * dt;
         st.offset = Math.max(-2, Math.min(6, st.offset + st.vel * dt));
-        if (Math.abs(st.offset) < 0.03 && Math.abs(st.vel) < 0.5) {
+        if (!Number.isFinite(st.offset) || !Number.isFinite(st.vel) || (Math.abs(st.offset) < 0.03 && Math.abs(st.vel) < 0.5)) {
           st.offset = 0;
           st.vel = 0;
         } else {
@@ -1213,15 +1221,17 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
   }
 
   function updateVisuals(enemy, dt, elapsed) {
+    if (!enemy || !Number.isFinite(enemy.x) || !Number.isFinite(enemy.y)) return;
     root.position.set(enemy.x, enemy.y);
 
     // Pop-in overshoot (1.25 -> 1.0)
     const popScale = enemy.popTimer > 0 ? 1 + (enemy.popTimer / 0.16) * 0.25 : 1;
+    const facing = Number.isFinite(enemy.facing) ? enemy.facing : 0;
 
     beamGfx.clear();
 
     if (type === 'DART') {
-      root.rotation = enemy.facing;
+      root.rotation = facing;
       if (enemy.aiState === 'windup') {
         root.scale.set(0.78 * popScale, 1.24 * popScale);
       } else if (enemy.aiState === 'lunge') {
@@ -1240,18 +1250,19 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
       wingRight.rotation = -sweep;
       thruster.scale.set(0.85 + Math.sin(elapsed * 22) * 0.25);
     } else if (type === 'AEGIS') {
-      root.rotation = enemy.facing;
+      root.rotation = facing;
       root.scale.set(popScale);
-      shieldGroup.position.set(-enemy.shieldRecoil, 0);
-      if (enemy.shieldRecoil > 2) {
-        const fx = enemy.x + Math.cos(enemy.facing) * 18;
-        const fy = enemy.y + Math.sin(enemy.facing) * 18;
+      const recoil = Number.isFinite(enemy.shieldRecoil) ? enemy.shieldRecoil : 0;
+      if (shieldGroup) shieldGroup.position.set(-recoil, 0);
+      if (recoil > 2) {
+        const fx = enemy.x + Math.cos(facing) * 18;
+        const fy = enemy.y + Math.sin(facing) * 18;
         beamGfx
-          .circle(fx, fy, 4 + enemy.shieldRecoil * 0.6)
+          .circle(fx, fy, 4 + recoil * 0.6)
           .stroke({ width: 1.4, color: COLORS.bronzeBevel, alpha: 0.75 });
       }
     } else if (type === 'LANCE') {
-      root.rotation = enemy.facing;
+      root.rotation = facing;
       root.scale.set(popScale);
       outerFrame.rotation = elapsed * 1.4;
       prismCore.rotation = -elapsed * 3.8;
@@ -1732,8 +1743,12 @@ export function createAimLaser(parentContainer) {
     const ux = dx / totalLen;
     const uy = dy / totalLen;
 
+    const step = dashLen + gapLen;
+    if (!(step > 0) || !Number.isFinite(totalLen)) return;
+
     let dist = 0;
-    while (dist < totalLen) {
+    let guard = 0;
+    while (dist < totalLen && ++guard < 64) {
       const segEnd = Math.min(dist + dashLen, totalLen);
       const t = dist / totalLen;
       const a = alphaStart + (alphaEnd - alphaStart) * t;
@@ -1741,7 +1756,7 @@ export function createAimLaser(parentContainer) {
         .moveTo(x0 + ux * dist, y0 + uy * dist)
         .lineTo(x0 + ux * segEnd, y0 + uy * segEnd)
         .stroke({ width, color, alpha: a });
-      dist += dashLen + gapLen;
+      dist += step;
     }
   }
 

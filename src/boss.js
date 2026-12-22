@@ -1,4 +1,4 @@
-import { BOSS_CONFIG, ARENA_WIDTH, COLORS } from './config.js';
+import { BOSS_CONFIG, ARENA_WIDTH, ARENA_HEIGHT, COLORS } from './config.js';
 import { castAimRay } from './physics.js';
 
 const PHASE_POSTURE = [6.0, 7.5, 9.0];

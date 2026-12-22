@@ -31,7 +31,8 @@ export function createDebugConsole(overlayContainer, onToggleCallback) {
     line.className = `dbg-line dbg-${type}`;
     line.textContent = text;
     logEl.appendChild(line);
-    while (logEl.children.length > 120) {
+    let guard = 0;
+    while (logEl.children.length > 120 && ++guard < 64) {
       logEl.removeChild(logEl.firstChild);
     }
     logEl.scrollTop = logEl.scrollHeight;

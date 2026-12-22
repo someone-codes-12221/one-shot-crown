@@ -612,7 +612,11 @@ export function createDraftAndHudUI(callbacks = {}) {
     });
 
     setTimeout(() => {
-      draftOverlay?.classList.add('hidden');
+      if (draftOverlay) {
+        draftOverlay.classList.add('hidden');
+        draftOverlay.style.display = 'none';
+        draftOverlay.style.pointerEvents = 'none';
+      }
       draftOpen = false;
       choosing = false;
       const cb = onSelectCallback;
@@ -712,7 +716,11 @@ export function createDraftAndHudUI(callbacks = {}) {
 
     updateRerollsHud(currentDraftRerolls);
     renderDraftCards(cards, currentDraftOwnedIds);
-    draftOverlay?.classList.remove('hidden');
+    if (draftOverlay) {
+      draftOverlay.classList.remove('hidden');
+      draftOverlay.style.display = '';
+      draftOverlay.style.pointerEvents = '';
+    }
   }
 
   function updatePacingHud(roomNum, loopCount = 1) {

@@ -49,7 +49,8 @@ export function rollGreedDeals(state, rngNext = Math.random) {
   const valid = GREED_DEALS.filter((d) => d.isValid(state));
   const pool = valid.slice();
   const picked = [];
-  while (picked.length < 2 && pool.length > 0) {
+  let guard = 0;
+  while (picked.length < 2 && pool.length > 0 && ++guard < 64) {
     const idx = Math.floor(rngNext() * pool.length);
     picked.push(pool.splice(idx, 1)[0]);
   }

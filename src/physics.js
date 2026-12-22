@@ -45,12 +45,20 @@ export function pointToSegmentDistSq(px, py, x1, y1, x2, y2) {
 }
 
 export function resolveCircleArenaSegments(entity, segments = WALL_SEGMENTS) {
-  const r = entity.radius;
+  if (!entity) return;
+  const r = entity.radius || 16;
   const rSq = r * r;
+  if (!Number.isFinite(entity.x) || !Number.isFinite(entity.y)) {
+    entity.x = ARENA_WIDTH * 0.5;
+    entity.y = ARENA_HEIGHT * 0.5;
+    entity.vx = 0;
+    entity.vy = 0;
+  }
 
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
+      if (!seg || !(seg.len > 1e-6)) continue;
       const hit = closestPointOnSegment(entity.x, entity.y, seg);
       if (hit.distSq < rSq) {
         const dist = Math.sqrt(hit.distSq);
@@ -406,14 +414,20 @@ export function checkBossChalkLineHit(boss, player) {
 }
 
 export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, boss = null) {
-  if (!bullet.active || bullet.capturedBy || dt <= 0) return 0;
+  if (!bullet.active || bullet.capturedBy || !Number.isFinite(dt) || dt <= 0) return 0;
+  if (!Number.isFinite(bullet.x) || !Number.isFinite(bullet.y) || !Number.isFinite(bullet.vx) || !Number.isFinite(bullet.vy)) {
+    bullet.x = ARENA_WIDTH * 0.5;
+    bullet.y = ARENA_HEIGHT * 0.5;
+    bullet.vx = 0;
+    bullet.vy = -(bullet.speed || 560);
+  }
 
   const speed = bullet.speed;
   const r = bullet.radius;
   const rSq = r * r;
-  const steps = Math.max(
-    1,
-    Math.ceil((speed * dt) / (r * PHYSICS_CONFIG.subStepFactor))
+  const steps = Math.min(
+    64,
+    Math.max(1, Math.ceil((speed * dt) / (r * PHYSICS_CONFIG.subStepFactor)))
   );
   const subDt = dt / steps;
 
