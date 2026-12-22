@@ -1,0 +1,87 @@
+export const DOSSIER_ENTRIES = {
+  dart: {
+    id: 'dart',
+    name: 'DART',
+    tag: 'ARCHETYPE // 01',
+    color: '#F4F4F0',
+    counterplay: 'Track its needle compression telegraph; Phase Dash sideways or intercept with Sniper-Cone Parry.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="30,18 8,8 13,18 8,28" fill="#1A1E29" stroke="#F4F4F0" stroke-width="2"/><polygon points="24,18 15,14 15,22" fill="#E63946"/></svg>',
+  },
+  aegis: {
+    id: 'aegis',
+    name: 'AEGIS',
+    tag: 'ARCHETYPE // 02',
+    color: '#C88A4B',
+    counterplay: 'Tier 1 bounces off its bronze shield—escalate to Tier 2/3 or bank off walls into its exposed back.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,6 28,12 28,24 18,30 8,24 8,12" fill="#1F2430" stroke="#7A8090" stroke-width="1.6"/><path d="M25,9 A13,13 0 0,1 25,27" stroke="#C88A4B" stroke-width="4" stroke-linecap="square"/><rect x="7" y="15" width="3" height="6" fill="#E63946"/></svg>',
+  },
+  lance: {
+    id: 'lance',
+    name: 'LANCE',
+    tag: 'ARCHETYPE // 03',
+    color: '#E63946',
+    counterplay: 'Phase Dash cleanly through its crimson rail beam when the outer prongs snap tight.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,4 28,18 18,32 8,18" fill="#1A1E29" stroke="#D9DCE6" stroke-width="1.8"/><polygon points="18,12 23,18 18,24 13,18" fill="#E63946" stroke="#F4F4F0" stroke-width="1"/></svg>',
+  },
+  vex: {
+    id: 'vex',
+    name: 'VEX',
+    tag: 'ARCHETYPE // 04',
+    color: '#FF5A36',
+    counterplay: 'Watch the dark ink tether charge; tap Parry on its snap-return for an instant Tier spike.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><circle cx="18" cy="18" r="15" stroke="#FF5A36" stroke-width="1.2" stroke-dasharray="4 3"/><rect x="9" y="9" width="18" height="18" fill="#252B3B" stroke="#C8D0E0" stroke-width="1.6"/><polygon points="18,12 24,18 18,24 12,18" stroke="#FF5A36" stroke-width="1.8"/></svg>',
+  },
+  apex: {
+    id: 'apex',
+    name: 'GILDED APEX',
+    tag: 'ELITE // VARIANT',
+    color: '#F5B841',
+    counterplay: 'Prioritized by your Sniper-Cone lock; breaks faster with Bank Shots and drops bonus score.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,5 30,18 18,31 6,18" fill="#161923" stroke="#F5B841" stroke-width="2"/><polygon points="18,11 23,18 18,25 13,18" fill="#F5B841"/></svg>',
+  },
+  arbiter: {
+    id: 'arbiter',
+    name: 'THE ARBITER',
+    tag: 'BOSS // ACT I',
+    color: '#F5B841',
+    counterplay: 'P1: Phase Dash waves · P2: Bank off Mirror Pillars · P3: Counter Blink-Volley ×2 · Dash through [EXECUTE].',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="7,26 10,11 15,17 18,7 21,17 26,11 29,26" fill="#F5B841" stroke="#F4F4F0" stroke-width="1.6"/><rect x="7" y="28" width="22" height="3" fill="#E63946"/></svg>',
+  },
+};
+
+export const DOSSIER_ORDER = ['dart', 'aegis', 'lance', 'vex', 'apex', 'arbiter'];
+
+export function createDefaultDossier() {
+  const out = {};
+  for (const key of DOSSIER_ORDER) {
+    out[key] = { kills: 0, deaths: 0, encountered: false };
+  }
+  return out;
+}
+
+export function normalizeDossier(raw) {
+  const def = createDefaultDossier();
+  if (!raw || typeof raw !== 'object') return def;
+  for (const key of DOSSIER_ORDER) {
+    const src = raw[key];
+    if (src && typeof src === 'object') {
+      def[key] = {
+        kills: Number(src.kills) || 0,
+        deaths: Number(src.deaths) || 0,
+        encountered: !!(src.encountered || (Number(src.kills) || 0) > 0 || (Number(src.deaths) || 0) > 0),
+      };
+    }
+  }
+  return def;
+}
+
+export function mapFatalLabelToDossierKey(label = '') {
+  const up = String(label).toUpperCase();
+  if (up.includes('APEX')) return 'apex';
+  if (up.includes('ARBITER') || up.includes('CRESCENT') || up.includes('CHALK LINE')) return 'arbiter';
+  if (up.includes('LANCE')) return 'lance';
+  if (up.includes('VEX')) return 'vex';
+  if (up.includes('AEGIS')) return 'aegis';
+  if (up.includes('DART')) return 'dart';
+  return null;
+}

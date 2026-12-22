@@ -1,4 +1,5 @@
 import { getTodayDateKey } from './rng.js';
+import { createDefaultDossier, normalizeDossier, mapFatalLabelToDossierKey } from './dossier.js';
 
 const RECORDS_KEY = 'osc_records_v1';
 const UNLOCKS_KEY = 'osc_unlocks_v1';
@@ -7,6 +8,7 @@ function createDefaultUnlocks() {
   return {
     crowns: { iron: true, twin: false, heavy: false, glass: false },
     decrees: { haste: false, scarcity: false, fragility: false, volatility: false, sovereign: false },
+    palettes: { obsidian: true, papercut: false, acid: false, gilded: false },
   };
 }
 
@@ -24,6 +26,7 @@ function createDefaultRecords() {
       bestScore: 0,
       bestRoom: 0,
     },
+    dossier: createDefaultDossier(),
   };
 }
 
@@ -50,6 +53,12 @@ export function createRecordsManager() {
           fragility: !!(parsed.decrees && parsed.decrees.fragility),
           volatility: !!(parsed.decrees && parsed.decrees.volatility),
           sovereign: !!(parsed.decrees && parsed.decrees.sovereign),
+        },
+        palettes: {
+          obsidian: true,
+          papercut: !!(parsed.palettes && parsed.palettes.papercut),
+          acid: !!(parsed.palettes && parsed.palettes.acid),
+          gilded: !!(parsed.palettes && parsed.palettes.gilded),
         },
       };
     } catch {
@@ -89,6 +98,7 @@ export function createRecordsManager() {
         totalRuns: Number(parsed.totalRuns) || 0,
         bossClears: Number(parsed.bossClears) || 0,
         daily,
+        dossier: normalizeDossier(parsed.dossier),
       };
     } catch {
       return def;
@@ -163,6 +173,45 @@ export function createRecordsManager() {
     save();
   }
 
+  function markDossierEncounter(key) {
+    if (!records.dossier) records.dossier = createDefaultDossier();
+    const entry = records.dossier[key];
+    if (!entry || entry.encountered) return;
+    entry.encountered = true;
+    save();
+  }
+
+  function recordDossierKill(key) {
+    if (!records.dossier) records.dossier = createDefaultDossier();
+    const entry = records.dossier[key];
+    if (!entry) return;
+    entry.encountered = true;
+    entry.kills += 1;
+    save();
+  }
+
+  function recordDossierDeath(labelOrKey) {
+    if (!records.dossier) records.dossier = createDefaultDossier();
+    const key = records.dossier[labelOrKey] ? labelOrKey : mapFatalLabelToDossierKey(labelOrKey);
+    if (!key || !records.dossier[key]) return;
+    records.dossier[key].encountered = true;
+    records.dossier[key].deaths += 1;
+    save();
+  }
+
+  function unlockAllDossier() {
+    if (!records.dossier) records.dossier = createDefaultDossier();
+    for (const key of Object.keys(records.dossier)) {
+      records.dossier[key].encountered = true;
+    }
+    save();
+  }
+
+  function resetDossier() {
+    records.dossier = createDefaultDossier();
+    save();
+  }
+
   function isCrownUnlocked(id) {
     if (id === 'iron') return true;
     return !!(unlocks.crowns && unlocks.crowns[id]);
@@ -172,8 +221,19 @@ export function createRecordsManager() {
     return !!(unlocks.decrees && unlocks.decrees[id]);
   }
 
+  function isPaletteUnlocked(id) {
+    if (id === 'obsidian') return true;
+    return !!(unlocks.palettes && unlocks.palettes[id]);
+  }
+
   function checkAndGrantUnlocks(event = {}) {
     const granted = [];
+    if (event.roomCleared >= 5 || event.roomReached >= 5) {
+      if (!unlocks.palettes.papercut) {
+        unlocks.palettes.papercut = true;
+        granted.push({ type: 'palette', id: 'papercut', label: 'PAPER CUT PALETTE' });
+      }
+    }
     if (event.roomCleared >= 5) {
       if (!unlocks.crowns.twin) {
         unlocks.crowns.twin = true;
@@ -190,6 +250,12 @@ export function createRecordsManager() {
       if (!unlocks.decrees.fragility) {
         unlocks.decrees.fragility = true;
         granted.push({ type: 'decree', id: 'fragility', label: 'DECREE OF FRAGILITY' });
+      }
+    }
+    if (event.dashParry || (event.parryChain || 0) >= 5) {
+      if (!unlocks.palettes.acid) {
+        unlocks.palettes.acid = true;
+        granted.push({ type: 'palette', id: 'acid', label: 'ACID PROOF PALETTE' });
       }
     }
     if ((event.parryChain || 0) >= 6) {
@@ -211,6 +277,10 @@ export function createRecordsManager() {
         unlocks.decrees.sovereign = true;
         granted.push({ type: 'decree', id: 'sovereign', label: 'DECREE OF THE SOVEREIGN' });
       }
+      if (!unlocks.palettes.gilded) {
+        unlocks.palettes.gilded = true;
+        granted.push({ type: 'palette', id: 'gilded', label: 'GILDED NOIR PALETTE' });
+      }
     }
     if (granted.length > 0) saveUnlocks();
     return granted;
@@ -220,7 +290,13 @@ export function createRecordsManager() {
     unlocks = {
       crowns: { iron: true, twin: true, heavy: true, glass: true },
       decrees: { haste: true, scarcity: true, fragility: true, volatility: true, sovereign: true },
+      palettes: { obsidian: true, papercut: true, acid: true, gilded: true },
     };
+    saveUnlocks();
+  }
+
+  function unlockAllPalettes() {
+    unlocks.palettes = { obsidian: true, papercut: true, acid: true, gilded: true };
     saveUnlocks();
   }
 
@@ -234,11 +310,18 @@ export function createRecordsManager() {
     getUnlocks: () => unlocks,
     isCrownUnlocked,
     isDecreeUnlocked,
+    isPaletteUnlocked,
     checkAndGrantUnlocks,
     unlockAll,
+    unlockAllPalettes,
     lockAll,
     recordRunStart,
     commitRun,
     clearRecords,
+    markDossierEncounter,
+    recordDossierKill,
+    recordDossierDeath,
+    unlockAllDossier,
+    resetDossier,
   };
 }

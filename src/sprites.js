@@ -295,6 +295,7 @@ export function buildArenaContainer(renderer = null) {
   container.addChild(obstaclesGfx);
 
   const innerRail = new PIXI.Graphics();
+  let currentEdgeColor = COLORS.wallEdge;
   const wallRecoilState = WALL_SEGMENTS.map(() => ({ offset: 0, vel: 0, flash: 0 }));
   let wallRecoilDirty = true;
 
@@ -310,10 +311,74 @@ export function buildArenaContainer(renderer = null) {
         .lineTo(seg.bx + ox, seg.by + oy)
         .stroke({
           width: st.flash > 0.1 ? 3 : 2,
-          color: st.flash > 0.3 ? COLORS.coreAccent : COLORS.wallEdge,
+          color: st.flash > 0.3 ? COLORS.coreAccent : currentEdgeColor,
           alpha: 0.92,
         });
     }
+  }
+
+  function applyPalette(paletteDef) {
+    const c = paletteDef?.canvas;
+    if (!c) return;
+    currentEdgeColor = c.wallEdge;
+    outerWall.clear();
+    outerWall.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill({ color: c.wallOuter });
+
+    bevelGfx.clear();
+    bevelGfx.poly(bevelPoly).fill({ color: c.wallBevel });
+
+    floorBase.clear();
+    floorBase.poly(polyFlat).fill({ color: c.floorBase });
+
+    grid.clear();
+    for (let col = 0; col <= cols; col++) {
+      const x = col * step;
+      grid.moveTo(x, 0).lineTo(x, ARENA_HEIGHT);
+    }
+    for (let row = 0; row <= rows; row++) {
+      const y = row * step;
+      grid.moveTo(0, y).lineTo(ARENA_WIDTH, y);
+    }
+    grid.stroke({ width: 1, color: c.tacticalGrid, alpha: c.gridAlpha ?? 0.9 });
+    for (let col = 1; col < cols; col += 2) {
+      for (let row = 1; row < rows; row += 2) {
+        const x = col * step;
+        const y = row * step;
+        grid.moveTo(x - crossHalf, y).lineTo(x + crossHalf, y);
+        grid.moveTo(x, y - crossHalf).lineTo(x, y + crossHalf);
+      }
+    }
+    grid.stroke({ width: 1, color: c.wallEdge, alpha: c.crossAlpha ?? 0.14 });
+
+    watermark.clear();
+    watermark
+      .poly([
+        cx - 56, cy + 30,
+        cx - 66, cy - 22,
+        cx - 28, cy + 2,
+        cx, cy - 42,
+        cx + 28, cy + 2,
+        cx + 66, cy - 22,
+        cx + 56, cy + 30,
+      ])
+      .stroke({ width: 2, color: c.wallEdge, alpha: c.watermarkAlpha ?? 0.05 });
+    watermark
+      .rect(cx - 56, cy + 38, 112, 8)
+      .stroke({ width: 1.5, color: c.wallEdge, alpha: c.watermarkAlpha ?? 0.05 });
+    watermark
+      .circle(cx, cy - 52, 4)
+      .fill({ color: c.wallEdge, alpha: c.watermarkAlpha ?? 0.05 });
+
+    brackets.clear();
+    for (const [mx, my, sx, sy] of cornerMarks) {
+      brackets
+        .moveTo(mx, my + sy * bLen)
+        .lineTo(mx, my)
+        .lineTo(mx + sx * bLen, my);
+    }
+    brackets.stroke({ width: 1.5, color: c.wallEdge, alpha: 0.16 });
+
+    drawInnerRail();
   }
   drawInnerRail();
   container.addChild(innerRail);
@@ -534,6 +599,7 @@ export function buildArenaContainer(renderer = null) {
     updateWallFlashes,
     kickWallSegment,
     updateWallRecoil,
+    applyPalette,
     clearFloorScars,
     stampKillScar,
     stampBeamScar,
@@ -2457,4 +2523,70 @@ export function createRoomTransitionLayer(parentContainer) {
   }
 
   return { play, update, reset };
+}
+
+export function createFloorChalkLayer(parentContainer) {
+  const container = new PIXI.Container();
+  container.visible = false;
+  parentContainer.addChild(container);
+
+  const hints = [
+    { key: 'fire', pc: 'HOLD SPACE · AIM & FIRE', touch: 'DRAG RIGHT · AIM & FIRE', y: 642, alpha: 0.28, done: false },
+    { key: 'parry', pc: 'TAP SPACE IN RING · PARRY', touch: 'TAP RIGHT IN RING · PARRY', y: 678, alpha: 0.28, done: false },
+    { key: 'dash', pc: 'CTRL / O · PHASE DASH', touch: 'FLICK RIGHT · PHASE DASH', y: 714, alpha: 0.28, done: false },
+  ];
+
+  const style = new PIXI.TextStyle({
+    fontFamily: '"Silkscreen", "IBM Plex Mono", monospace',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+    fill: COLORS.playerArmor,
+    align: 'center',
+  });
+
+  const nodes = hints.map((h) => {
+    const t = new PIXI.Text({ text: h.pc, style });
+    t.anchor.set(0.5);
+    t.position.set(ARENA_WIDTH * 0.5, h.y);
+    t.alpha = h.alpha;
+    container.addChild(t);
+    return t;
+  });
+
+  function setColor(hexColor) {
+    style.fill = hexColor;
+    for (const n of nodes) n.style = style;
+  }
+
+  function markAction(key) {
+    const h = hints.find((x) => x.key === key);
+    if (h) h.done = true;
+  }
+
+  function resetRun() {
+    for (let i = 0; i < hints.length; i++) {
+      hints[i].done = false;
+      hints[i].alpha = 0.28;
+      nodes[i].alpha = 0.28;
+    }
+  }
+
+  function update(active, isTouch, dt) {
+    container.visible = !!active;
+    if (!active) return;
+    for (let i = 0; i < hints.length; i++) {
+      const h = hints[i];
+      const n = nodes[i];
+      const desired = isTouch ? h.touch : h.pc;
+      if (n.text !== desired) n.text = desired;
+      if (h.done && h.alpha > 0) {
+        h.alpha = Math.max(0, h.alpha - dt * 2.8);
+      }
+      n.alpha = h.alpha;
+      n.visible = h.alpha > 0.01;
+    }
+  }
+
+  return { setColor, markAction, resetRun, update };
 }

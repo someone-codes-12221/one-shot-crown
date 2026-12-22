@@ -4,6 +4,8 @@ import { CROWNS, CROWN_ORDER, getCrownDef } from './crowns.js';
 import { DECREES, DECREE_ORDER, computeRunScoreMultiplier } from './decrees.js';
 import { getReadySynergyForCard } from './synergies.js';
 import { MUTATION_BY_ID } from './mutations.js';
+import { PALETTES, PALETTE_ORDER, getPaletteDef, applyPaletteToDocument } from './palettes.js';
+import { DOSSIER_ENTRIES, DOSSIER_ORDER } from './dossier.js';
 
 const STORAGE_KEYS = {
   rallyAssist: 'osc_rally_assist',
@@ -11,6 +13,7 @@ const STORAGE_KEYS = {
   musicEnabled: 'osc_music_enabled',
   haptics: 'osc_haptics',
   selectedCrown: 'osc_selected_crown',
+  selectedPalette: 'osc_selected_palette',
 };
 
 function loadBool(key, defaultVal) {
@@ -48,6 +51,10 @@ export function createDraftAndHudUI(callbacks = {}) {
   const recBossTimeEl = document.getElementById('rec-boss-time');
   const recRunsEl = document.getElementById('rec-runs');
   const recDailyEl = document.getElementById('rec-daily');
+  const tabRunRecordsBtn = document.getElementById('tab-run-records');
+  const tabEnemyDossierBtn = document.getElementById('tab-enemy-dossier');
+  const recordsPanelRuns = document.getElementById('records-panel-runs');
+  const recordsPanelDossier = document.getElementById('records-panel-dossier');
 
   const sidebarBestScoreEl = document.getElementById('sidebar-best-score');
   const sidebarBestRoomEl = document.getElementById('sidebar-best-room');
@@ -86,6 +93,8 @@ export function createDraftAndHudUI(callbacks = {}) {
   const pauseResumeBtn = document.getElementById('pause-resume-btn');
   const pauseRestartBtn = document.getElementById('pause-restart-btn');
   const pauseTitleBtn = document.getElementById('pause-title-btn');
+  const pausePaletteStrip = document.getElementById('pause-palette-strip');
+  const pausePaletteHint = document.getElementById('pause-palette-hint');
 
   // v1.1.0 Crown, Decrees & Unlock Toast DOM
   const titleCrownStrip = document.getElementById('title-crown-strip');
@@ -137,6 +146,14 @@ export function createDraftAndHudUI(callbacks = {}) {
   } catch {
     selectedCrownId = 'iron';
   }
+  let selectedPaletteId = 'obsidian';
+  try {
+    const savedPalette = localStorage.getItem(STORAGE_KEYS.selectedPalette);
+    if (savedPalette && PALETTES[savedPalette]) selectedPaletteId = savedPalette;
+  } catch {
+    selectedPaletteId = 'obsidian';
+  }
+  applyPaletteToDocument(selectedPaletteId);
   let activeDecrees = [];
   let decreesOpen = false;
   let unlockMgrRef = null;
@@ -176,6 +193,62 @@ export function createDraftAndHudUI(callbacks = {}) {
       optHapticsBtn.textContent = settings.haptics ? 'ON' : 'OFF';
       optHapticsBtn.classList.toggle('is-on', settings.haptics);
     }
+    renderPaletteControls();
+  }
+
+  function isPaletteUnlocked(id) {
+    if (id === 'obsidian') return true;
+    if (!unlockMgrRef?.isPaletteUnlocked) return false;
+    return unlockMgrRef.isPaletteUnlocked(id);
+  }
+
+  function setSelectedPalette(id) {
+    if (!PALETTES[id]) return;
+    selectedPaletteId = id;
+    try {
+      localStorage.setItem(STORAGE_KEYS.selectedPalette, id);
+    } catch { /* guard */ }
+    applyPaletteToDocument(id);
+    renderPaletteControls();
+    callbacks.onPaletteChange?.(id);
+  }
+
+  function renderPaletteControls() {
+    if (!isPaletteUnlocked(selectedPaletteId)) {
+      selectedPaletteId = 'obsidian';
+      applyPaletteToDocument('obsidian');
+    }
+    const activeDef = getPaletteDef(selectedPaletteId);
+    if (pausePaletteHint) {
+      pausePaletteHint.textContent = `${activeDef.name} · ${activeDef.unlockText}`;
+    }
+    if (!pausePaletteStrip) return;
+    pausePaletteStrip.innerHTML = PALETTE_ORDER.map((id) => {
+      const p = PALETTES[id];
+      const unlocked = isPaletteUnlocked(id);
+      const selected = id === selectedPaletteId;
+      const swatches = p.swatch.map((c) => `<span class="palette-swatch" style="background:${c}"></span>`).join('');
+      return `
+        <button type="button"
+          class="palette-tab ${selected ? 'selected' : ''} ${unlocked ? '' : 'locked'}"
+          data-palette-id="${id}"
+          title="${unlocked ? p.name : 'LOCKED: ' + p.unlockText}">
+          <span class="palette-swatches">${swatches}</span>
+          <span>${p.shortName}</span>
+        </button>
+      `;
+    }).join('');
+
+    pausePaletteStrip.querySelectorAll('.palette-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.getAttribute('data-palette-id');
+        if (!isPaletteUnlocked(pid)) {
+          if (pausePaletteHint) pausePaletteHint.textContent = `LOCKED — ${PALETTES[pid].unlockText}`;
+          return;
+        }
+        setSelectedPalette(pid);
+      });
+    });
   }
 
   function setRallyAssist(val) {
@@ -493,8 +566,44 @@ export function createDraftAndHudUI(callbacks = {}) {
     if (!visible) bossHudEl?.classList.add('hidden');
   }
 
+  function setRecordsTab(tab) {
+    const isDossier = tab === 'dossier';
+    tabRunRecordsBtn?.classList.toggle('active', !isDossier);
+    tabEnemyDossierBtn?.classList.toggle('active', isDossier);
+    tabRunRecordsBtn?.setAttribute('aria-selected', String(!isDossier));
+    tabEnemyDossierBtn?.setAttribute('aria-selected', String(isDossier));
+    recordsPanelRuns?.classList.toggle('hidden', isDossier);
+    recordsPanelDossier?.classList.toggle('hidden', !isDossier);
+  }
+
+  tabRunRecordsBtn?.addEventListener('click', () => setRecordsTab('runs'));
+  tabEnemyDossierBtn?.addEventListener('click', () => setRecordsTab('dossier'));
+
+  function renderDossier(dossier = {}) {
+    if (!recordsPanelDossier) return;
+    recordsPanelDossier.innerHTML = DOSSIER_ORDER.map((key) => {
+      const def = DOSSIER_ENTRIES[key];
+      const st = dossier[key] || { kills: 0, deaths: 0, encountered: false };
+      const seen = !!(st.encountered || st.kills > 0 || st.deaths > 0);
+      return `
+        <div class="dossier-card ${seen ? '' : 'redacted'}">
+          <div class="dossier-icon">${def.iconSvg}</div>
+          <div class="dossier-body">
+            <div class="dossier-head">
+              <span class="dossier-name" style="color:${seen ? def.color : 'var(--ink-muted)'}">${seen ? def.name : 'UNKNOWN THREAT'}</span>
+              <span class="dossier-tag">${def.tag}</span>
+            </div>
+            <div class="dossier-stats">KILLS: ${st.kills} · FATALITIES: ${st.deaths}</div>
+            <div class="dossier-note">${seen ? def.counterplay : 'DATA REDACTED // ENCOUNTER IN COMBAT'}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
   function openRecords() {
     recordsOpen = true;
+    setRecordsTab('runs');
     recordsOverlay?.classList.remove('hidden');
   }
 
@@ -521,6 +630,7 @@ export function createDraftAndHudUI(callbacks = {}) {
     }
     if (recRunsEl) recRunsEl.textContent = `${records.totalRuns} / ${records.bossClears}`;
     if (recDailyEl) recDailyEl.textContent = `${records.daily.bestScore} (${records.daily.dateKey})`;
+    renderDossier(records.dossier);
   }
 
   function setDailyModeBadge(isDaily) {
@@ -965,6 +1075,9 @@ export function createDraftAndHudUI(callbacks = {}) {
     syncActiveMutations,
     setGodBadge,
     isDraftOpen: () => draftOpen,
+    getSelectedPalette: () => selectedPaletteId,
+    setSelectedPalette,
+    renderPaletteControls,
     destroy,
   };
 }

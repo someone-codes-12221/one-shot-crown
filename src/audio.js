@@ -89,7 +89,7 @@ export function createAudioEngine() {
         oscillator: { type: 'sine' },
         envelope: { attack: 0.002, decay: 0.22, sustain: 0, release: 0.08 },
       }).connect(limiter);
-      parrySub.volume.value = -2;
+      parrySub.volume.value = -1;
 
       parryClang = new Tone.FMSynth({
         harmonicity: 3.1,
@@ -99,7 +99,7 @@ export function createAudioEngine() {
         envelope: { attack: 0.001, decay: 0.24, sustain: 0, release: 0.08 },
         modulationEnvelope: { attack: 0.001, decay: 0.14, sustain: 0, release: 0.04 },
       }).connect(limiter);
-      parryClang.volume.value = -7;
+      parryClang.volume.value = -5;
 
       const yankFilter = new Tone.Filter(280, 'lowpass').connect(limiter);
       yankGain = new Tone.Gain(0).connect(yankFilter);
