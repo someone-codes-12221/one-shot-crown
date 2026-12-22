@@ -84,8 +84,21 @@ if (typeof window !== 'undefined' && navigator.serviceWorker) {
         regs.forEach((r) => r.unregister());
       }).catch(() => {});
     } else {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloaded) return;
+        try {
+          if (sessionStorage.getItem('osc_sw_reloaded_v151') === '1') return;
+          sessionStorage.setItem('osc_sw_reloaded_v151', '1');
+        } catch { /* guard */ }
+        reloaded = true;
+        location.reload();
+      });
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+        navigator.serviceWorker
+          .register('./sw.js', { scope: './', updateViaCache: 'none' })
+          .then((reg) => reg.update?.())
+          .catch(() => {});
       });
     }
   } catch { /* guard */ }
