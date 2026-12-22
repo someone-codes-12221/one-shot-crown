@@ -1,9 +1,17 @@
-# ONE-SHOT CROWN — Handoff (`v1.7.0`)
+# ONE-SHOT CROWN — Handoff (`v1.8.0`)
 
 ## Current State
-- **Version:** `v1.7.0 (Crimson Kegs, Split Prisms & The Ronin)`
-- **Branch:** `main` (**manual-only deploy rule**: do NOT run `git push` or deploy unless explicitly authorized).
-- **Verified:** All 26 ES modules + `sw.js` pass `node --check`, case-sensitive import/export resolution, `index.html` DOM ID matching, `worldContainer.pivot` `(0, 0)` regression check, and PixiJS v8 compliance. All 49 Debug Console commands preserved (`spawn` + `ronin`, `spawnprop` + `keg|prism`).
+- **Version:** `v1.8.0 (The Ram Mid-Boss, Act II, Wall-Warp Slits & The Rift Warden)`
+- **Branch:** `main` (**manual-only deploy rule**: do NOT run `git push` or deploy unless explicitly authorized; **patch-notes rule**: every future version bump MUST prepend its changes to `src/changelog.js` and update `CURRENT_VERSION`).
+- **Verified:** All 27 ES modules + `sw.js` pass `node --check`, case-sensitive import/export resolution, `index.html` DOM ID matching, `worldContainer.pivot` `(0, 0)` regression check, and PixiJS v8 compliance. All 50 Debug Console commands preserved (`act2 <11..20>`, `spawn ram`).
+
+## Key Updates in `v1.8.0`
+- **Room 5 Mid-Boss (`THE RAM`):** Added `RAM` enemy (`4 HP`, armored front bounce vs straight T1, telegraphed wall-to-wall charges that smash Fracture Pillars & shove Crimson Kegs) and `ram` Dossier entry.
+- **Act II (`R11–R20`, Loop 2+):** Added `ACT2_ROOMS` with paired **Wall-Warp Slits** across `R11–R19` (`0.22s` anti-loop CD) and Boss #2 **The Rift Warden** on `R20` (`rift_warden` Dossier entry, faster warp-volleys, `act2 <11..20>` debug command).
+
+## Key Updates in `v1.7.1`
+- `src/synergies.js`, `src/mutations.js`: Hardened `getReadySynergyForCard(cardId, ownedIds)` with `Array.isArray` null-safety and verified import in `src/mutations.js` (`rollDraftCards`).
+- `src/changelog.js`, `index.html`, `style.css`, `src/ui.js`, `src/main.js`, `sw.js`: Added `CURRENT_VERSION` & `PATCH_NOTES` (`v1.7.1` down to `v1.0.0`), Title `#title-patch-btn` with `NEW` badge (`osc_seen_patch_version`), `#modal-patch-notes` modal, and `sw.js` `oneshot-crown-v1.7.1` precaching `./src/changelog.js`.
 
 ## Key Updates in `v1.7.0`
 - **Crimson Kegs:** Placed in Act I `R05/R08/R09` and Loop 2+; player-safe `118px` blast, instant on T2+/banked T1/Phantom Shard/Lance beam, `0.45s` fuse on unbanked T1, non-recursive `0.08s` chain fuse, `playKegBlast()`.

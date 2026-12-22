@@ -1,6 +1,5 @@
 import { COLORS, TIER_CONFIG, BULLET_CONFIG } from './config.js';
 import { ENEMY_TYPES } from './enemies.js';
-import { getActiveSynergies, checkNewSynergies } from './synergies.js';
 
 export const MUTATIONS = [
   {
@@ -539,7 +538,13 @@ export const OVERDRIVE_BOOSTS = [
 
 export const MUTATION_BY_ID = Object.fromEntries(MUTATIONS.map((m) => [m.id, m]));
 
-export function createMutationManager(hookBus) {
+export function createMutationManager(hookBus, synergyHelpers = {}) {
+  const resolveActiveSynergies = typeof synergyHelpers.getActiveSynergies === 'function'
+    ? synergyHelpers.getActiveSynergies
+    : () => [];
+  const resolveNewSynergies = typeof synergyHelpers.checkNewSynergies === 'function'
+    ? synergyHelpers.checkNewSynergies
+    : () => [];
   const ownedIds = [];
   const activeSynergyIds = [];
   const mutState = {};
@@ -553,11 +558,11 @@ export function createMutationManager(hookBus) {
   }
 
   function syncSynergies() {
-    const newlyFused = checkNewSynergies(ownedIds, activeSynergyIds);
+    const newlyFused = resolveNewSynergies(ownedIds, activeSynergyIds);
     for (const s of newlyFused) {
       activeSynergyIds.push(s.id);
     }
-    const validNow = new Set(getActiveSynergies(ownedIds).map((s) => s.id));
+    const validNow = new Set(resolveActiveSynergies(ownedIds).map((s) => s.id));
     for (let i = activeSynergyIds.length - 1; i >= 0; i--) {
       if (!validNow.has(activeSynergyIds[i])) activeSynergyIds.splice(i, 1);
     }
@@ -596,7 +601,7 @@ export function createMutationManager(hookBus) {
   }
 
   function getActiveSynergyList() {
-    return getActiveSynergies(ownedIds);
+    return resolveActiveSynergies(ownedIds);
   }
 
   function getStatusBadge(id, bullet) {
@@ -622,7 +627,7 @@ export function createMutationManager(hookBus) {
     return 'ACTV';
   }
 
-  function rollDraftCards(roomNum, rngNext = Math.random, maxCards = 3, excludeIds = [], loopCount = 1) {
+  function rollDraftCards(roomNum, rngNext = Math.random, maxCards = 3, excludeIds = [], loopCount = 1, partnerIds = []) {
     const allUnowned = MUTATIONS.filter((m) => !hasMutation(m.id));
     if (allUnowned.length === 0) {
       return OVERDRIVE_BOOSTS.slice(0, maxCards);
@@ -637,8 +642,9 @@ export function createMutationManager(hookBus) {
     const partnerBias = loopCount === 1
       ? (roomNum === 4 ? 0.65 : (roomNum === 6 || roomNum === 8 ? 0.85 : 0))
       : 0;
-    if (partnerBias > 0 && ownedIds.length > 0 && picked.length < maxCards) {
-      const partnerPool = available.filter((m) => !!getReadySynergyForCard(m.id, ownedIds));
+    if (partnerBias > 0 && picked.length < maxCards) {
+      const partnerSet = new Set(Array.isArray(partnerIds) ? partnerIds : []);
+      const partnerPool = available.filter((m) => partnerSet.has(m.id));
       if (partnerPool.length > 0 && rngNext() < partnerBias) {
         const chosenPartner = partnerPool[Math.floor(rngNext() * partnerPool.length)];
         picked.push(chosenPartner);

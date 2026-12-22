@@ -462,6 +462,7 @@ export function buildArenaContainer(renderer = null) {
   let activePillars = [];
   let activeKegs = [];
   let activePrisms = [];
+  let activeSlits = [];
   let dynamicSegments = [];
   const gateFlashTimers = {};
   const propsGfx = new PIXI.Graphics();
@@ -478,12 +479,14 @@ export function buildArenaContainer(renderer = null) {
     }
   }
 
-  function setProps(gatesDef = [], pillarsDef = [], kegsDef = [], prismsDef = []) {
+  function setProps(gatesDef = [], pillarsDef = [], kegsDef = [], prismsDef = [], slitsDef = []) {
     activeGates = gatesDef.map((g) => ({ ...g }));
     activePillars = pillarsDef.map((p) => ({ ...p }));
     activeKegs = kegsDef.map((k) => ({
       ...k,
       r: k.r || 16,
+      vx: 0,
+      vy: 0,
       detonated: false,
       armed: false,
       fuseTimer: 0,
@@ -492,6 +495,13 @@ export function buildArenaContainer(renderer = null) {
       ...p,
       r: p.r || 15,
       cooldown: 0,
+    }));
+    activeSlits = slitsDef.map((s) => ({
+      ...s,
+      len: s.len || 88,
+      nx: Number.isFinite(s.nx) ? s.nx : 1,
+      ny: Number.isFinite(s.ny) ? s.ny : 0,
+      flash: 0,
     }));
     rebuildDynamicSegments();
   }
@@ -618,6 +628,22 @@ export function buildArenaContainer(renderer = null) {
           .stroke({ width: 1.4, color: 0x38BDF8, alpha: 0.32 });
       }
     }
+
+    // Wall-Warp Slits (Act II R11-R20)
+    for (const sl of activeSlits) {
+      if (sl.flash > 0) sl.flash = Math.max(0, sl.flash - dt * 4);
+      const half = (sl.len || 88) * 0.5;
+      const pulse = 0.72 + Math.sin(elapsed * 7 + sl.y * 0.02) * 0.25;
+      const col = sl.flash > 0.1 ? COLORS.playerArmor : 0x38BDF8;
+      propsGfx
+        .moveTo(sl.x, sl.y - half)
+        .lineTo(sl.x, sl.y + half)
+        .stroke({ width: sl.flash > 0.1 ? 7 : 5, color: col, alpha: sl.flash > 0.1 ? 0.98 : pulse });
+      propsGfx
+        .moveTo(sl.x + sl.nx * 4, sl.y - half + 4)
+        .lineTo(sl.x + sl.nx * 4, sl.y + half - 4)
+        .stroke({ width: 1.8, color: COLORS.coreAccent, alpha: 0.72 });
+    }
   }
 
   function setLayout(layoutKey) {
@@ -686,6 +712,7 @@ export function buildArenaContainer(renderer = null) {
     getActivePillars: () => activePillars,
     getActiveKegs: () => activeKegs,
     getActivePrisms: () => activePrisms,
+    getActiveSlits: () => activeSlits,
     triggerWallFlash,
     updateWallFlashes,
     kickWallSegment,
@@ -1356,6 +1383,29 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
       .stroke({ width: 1.4, color: COLORS.tier3, alpha: 0.95 });
     shieldGroup.addChild(blade);
     root.addChild(shieldGroup);
+  } else if (type === 'RAM') {
+    const body = new PIXI.Graphics();
+    body
+      .poly([22, 0, 8, -22, -20, -18, -14, 0, -20, 18, 8, 22])
+      .fill({ color: COLORS.enemyDark })
+      .stroke({ width: 2.2, color: COLORS.coreAccent });
+    body
+      .poly([12, 0, -4, -10, -10, 0, -4, 10])
+      .fill({ color: COLORS.tier3, alpha: 0.9 });
+    root.addChild(body);
+
+    shieldGroup = new PIXI.Container();
+    const horns = new PIXI.Graphics();
+    horns
+      .poly([14, -22, 29, -12, 20, -6, 10, -14])
+      .fill({ color: COLORS.playerArmor })
+      .stroke({ width: 1.4, color: COLORS.tier3 });
+    horns
+      .poly([14, 22, 29, 12, 20, 6, 10, 14])
+      .fill({ color: COLORS.playerArmor })
+      .stroke({ width: 1.4, color: COLORS.tier3 });
+    shieldGroup.addChild(horns);
+    root.addChild(shieldGroup);
   }
 
   function updateSpawnTelegraph(active, progress, x, y, facing, elapsed) {
@@ -1536,6 +1586,35 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
         beamGfx
           .circle(enemy.x + Math.cos(facing) * 14, enemy.y + Math.sin(facing) * 14, 12)
           .stroke({ width: 2.2, color: COLORS.coreAccent, alpha: Math.min(1, enemy.deflectFlash / 0.18) });
+      }
+    } else if (type === 'RAM') {
+      root.rotation = facing;
+      if (enemy.aiState === 'telegraph') {
+        root.scale.set(0.86 * popScale, 1.16 * popScale);
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(enemy.beamEndX, enemy.beamEndY)
+          .stroke({ width: 6, color: COLORS.tier3, alpha: 0.28 });
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(enemy.beamEndX, enemy.beamEndY)
+          .stroke({ width: 2, color: COLORS.coreAccent, alpha: 0.85 });
+      } else if (enemy.aiState === 'charge') {
+        root.scale.set(1.24 * popScale, 0.84 * popScale);
+      } else {
+        root.scale.set(popScale);
+      }
+      const hpMax = enemy.maxHp || 4;
+      const hpCur = Math.max(0, enemy.hp || 0);
+      const barW = 44;
+      const bx0 = enemy.x - barW * 0.5;
+      const by0 = enemy.y - enemy.radius - 14;
+      const segW = (barW - 6) / hpMax;
+      for (let i = 0; i < hpMax; i++) {
+        beamGfx
+          .rect(bx0 + i * (segW + 2), by0, segW, 5)
+          .fill({ color: i < hpCur ? COLORS.coreAccent : 0x1A1E29, alpha: 0.92 })
+          .stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.7 });
       }
     }
 

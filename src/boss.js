@@ -81,6 +81,7 @@ export function createArbiterBoss(rig) {
     const hasSovereign = activeDecrees.includes('sovereign');
     boss.active = true;
     boss.alive = true;
+    boss.archetype = loopCount >= 2 ? 'rift_warden' : 'arbiter';
     boss.loopCount = loopCount;
     boss.hasSovereign = hasSovereign;
     boss.crownPostureMult = crownDef?.bossPostureMult ?? 1.0;
@@ -487,7 +488,9 @@ export function createArbiterBoss(rig) {
     } else {
       boss.waveTimer -= dt;
       if (boss.waveTimer <= 0) {
-        boss.waveTimer = boss.phase === 1 ? 2.6 : 3.4;
+        boss.waveTimer = boss.archetype === 'rift_warden'
+          ? (boss.phase === 1 ? 1.9 : 2.5)
+          : (boss.phase === 1 ? 2.6 : 3.4);
         boss.waveWindupTimer = 0.55;
         boss.waveAimAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
       }

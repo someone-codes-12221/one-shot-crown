@@ -1,0 +1,130 @@
+export const CURRENT_VERSION = 'v1.8.0';
+
+export const PATCH_NOTES = [
+  {
+    version: 'v1.8.0',
+    title: 'THE RAM, ACT II (R11–R20) & THE RIFT WARDEN',
+    tag: 'ACT II // EXPANSION',
+    changes: [
+      'Added Room 5 Mid-Boss THE RAM: wall-to-wall charges smash Fracture Pillars & shove Crimson Kegs.',
+      'Added Act II (R11–R20, Loop 2+) with paired Wall-Warp Slits across Rooms 11–19.',
+      'Added Boss #2: THE RIFT WARDEN on Room 20 with faster warp-volleys & portal dueling.',
+      'Updated Enemy Dossier (ram, rift_warden), act2 debug command, and ?v=1.8.0 cache sync.',
+    ],
+  },
+  {
+    version: 'v1.7.1',
+    title: 'SYNERGY DRAFT FIX & PATCH NOTES',
+    tag: 'HOTFIX // ZINE',
+    changes: [
+      'Fixed getReadySynergyForCard import/null-safety in Draft Synergy weighting.',
+      'Added Midnight Zine Patch Notes modal & Title NEW version indicator.',
+    ],
+  },
+  {
+    version: 'v1.7.0',
+    title: 'CRIMSON KEGS, SPLIT PRISMS & THE RONIN',
+    tag: 'ACT I // EXPANSION',
+    changes: [
+      'Added Crimson Kegs (118px player-safe blast, non-recursive 0.08s chain fuse).',
+      'Added Split Prisms (3.0s cooldown, spawns 2 isolated ±28° Phantom Shards).',
+      'Added The Ronin duelist enemy (±75° straight Tier 1 blade deflect) & Dossier entry.',
+    ],
+  },
+  {
+    version: 'v1.6.0',
+    title: 'ACT I IDENTITY & EARLY SYNERGY CURVE',
+    tag: 'PACING // REBALANCE',
+    changes: [
+      'Authored Act I 3-beat arc (R01–R10) with I–X floor Roman watermarks & entry banners.',
+      'Shifted Act I Drafts to R2/4/6/8 and Greed Deals to R3/5/7 for earlier Duo Synergies.',
+      'Added deterministic Synergy-partner weighting (65% R4, 85% R6/R8) & act1 debug command.',
+    ],
+  },
+  {
+    version: 'v1.5.1',
+    title: 'LIVE STYLE RANK',
+    tag: 'COMBAT // SCORING',
+    changes: [
+      'Added Live Style Rank (C -> B -> A -> S -> CROWN) with 1.4s grace & 1.00x–1.75x multiplier.',
+      'Added inline #hud-style-badge progress stamp and PEAK STYLE end-screen readouts.',
+    ],
+  },
+  {
+    version: 'v1.5.0',
+    title: 'ENEMY DOSSIER & SUBPATH PWA',
+    tag: 'ARCHIVES // DEPLOY',
+    changes: [
+      'Added Enemy Dossier tab inside Records tracking kills, fatalities, and counterplay.',
+      'Added subpath-safe Service Worker (sw.js) and mobile viewport polish.',
+    ],
+  },
+  {
+    version: 'v1.4.5',
+    title: 'ZINE PRINT PALETTES & ROOM 1 CHALK',
+    tag: 'VISUALS // POLISH',
+    changes: [
+      'Added 4 unlockable Print Palettes (Obsidian, Paper Cut, Acid Proof, Gilded Noir).',
+      'Added diegetic Room 1 Loop 1 floor chalk hints and targeted mobile haptic patterns.',
+    ],
+  },
+  {
+    version: 'v1.4.4',
+    title: 'ZERO-PIVOT CAMERA & HUD FIX',
+    tag: 'STABILITY',
+    changes: [
+      'Unified camera transforms via applyCameraTransform() with worldContainer.pivot at (0, 0).',
+      'Fixed mobile HUD flex overlap and #08090C obsidian backdrop / flash resets.',
+    ],
+  },
+  {
+    version: 'v1.4.1',
+    title: 'CRASH GUARD & WAVE-CLEAR STATE MACHINE',
+    tag: 'STABILITY',
+    changes: [
+      'Added top crimson Crash Guard banner and unscaled realDt room-clear state machine.',
+    ],
+  },
+  {
+    version: 'v1.4.0',
+    title: 'INK-KINETIC VISUALS & THE ARBITER REWORK',
+    tag: 'BOSS // VISUALS',
+    changes: [
+      'Added persistent RenderTexture Ink-Scar floor, wall recoil, and B&W Impact Cut-Frames.',
+      'Reworked Room 10 Arbiter into 3 phases with Mirror Pillars, Blink-Volley & [EXECUTE].',
+    ],
+  },
+  {
+    version: 'v1.3.0',
+    title: 'MIDNIGHT ZINE UI, SNIPER-CONE & PHASE DASH',
+    tag: 'COMBAT // UI',
+    changes: [
+      'Redesigned UI in Midnight Zine style with Greed Deals and Death-Frame Autopsy.',
+      'Added ±26° Sniper-Cone Parry lock and Phase Dash with 0.11s manual Dash-Parry.',
+    ],
+  },
+  {
+    version: 'v1.2.0',
+    title: '9 DUO SYNERGIES & 18 MUTATIONS',
+    tag: 'CONTENT',
+    changes: [
+      'Expanded Mutation pool to 18 cards with 9 Duo Synergies and monotonic Tone.js audio.',
+    ],
+  },
+  {
+    version: 'v1.1.0',
+    title: 'CROWNS, DECREES & ADAPTIVE OST',
+    tag: 'CONTENT',
+    changes: [
+      'Added 4 Starting Crowns, 5 Cursed Decrees, and adaptive procedural Tone.js OST.',
+    ],
+  },
+  {
+    version: 'v1.0.0',
+    title: 'INITIAL RELEASE',
+    tag: 'FOUNDATION',
+    changes: [
+      'Launched ONE-SHOT CROWN core ricochet combat, 10-room progression, and PixiJS v8 engine.',
+    ],
+  },
+];

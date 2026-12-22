@@ -242,18 +242,18 @@ export const ACT1_ROOMS = [
     roman: 'V',
     beat: 2,
     title: 'SHATTERPOINT',
-    subtitle: 'R05 // SHATTERPOINT',
+    subtitle: 'R05 // THE RAM',
     layout: 'side_deflectors',
     pillars: [
-      { id: 'fp_5a', cx: 185, cy: 560, r: 24 },
-      { id: 'fp_5b', cx: 355, cy: 560, r: 24 },
+      { id: 'fp_5a', cx: 185, cy: 520, r: 24 },
+      { id: 'fp_5b', cx: 355, cy: 520, r: 24 },
     ],
     kegs: [
-      { id: 'keg_5a', cx: 270, cy: 480, r: 16 },
+      { id: 'keg_5a', cx: 270, cy: 420, r: 16 },
+      { id: 'keg_5b', cx: 270, cy: 610, r: 16 },
     ],
     waves: [
-      [{ type: 'AEGIS', count: 1 }, { type: 'RONIN', count: 1 }, { type: 'DART', count: 2 }],
-      [{ type: 'VEX', count: 1 }, { type: 'DART', count: 3 }],
+      [{ type: 'RAM', count: 1 }, { type: 'DART', count: 2 }],
     ],
   },
   {
@@ -339,8 +339,185 @@ export const ACT1_ROOMS = [
   },
 ];
 
+export const ACT2_ROOMS = [
+  {
+    room: 11,
+    roman: 'XI',
+    beat: 1,
+    title: 'WARP BREACH',
+    subtitle: 'R11 // WARP BREACH',
+    layout: 'open',
+    slits: [
+      { id: 's11_l', pairId: 's11_r', x: 22, y: 460, nx: 1, ny: 0, len: 88 },
+      { id: 's11_r', pairId: 's11_l', x: 518, y: 460, nx: -1, ny: 0, len: 88 },
+    ],
+    waves: [[{ type: 'DART', count: 3 }, { type: 'RONIN', count: 1 }]],
+  },
+  {
+    room: 12,
+    roman: 'XII',
+    beat: 1,
+    title: 'FOLDED LANE',
+    subtitle: 'R12 // FOLDED LANE',
+    layout: 'open',
+    slits: [
+      { id: 's12_l', pairId: 's12_r', x: 22, y: 360, nx: 1, ny: 0, len: 88 },
+      { id: 's12_r', pairId: 's12_l', x: 518, y: 580, nx: -1, ny: 0, len: 88 },
+    ],
+    prisms: [{ id: 'p12_a', cx: 270, cy: 470, r: 15 }],
+    waves: [[{ type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'DART', count: 2 }]],
+  },
+  {
+    room: 13,
+    roman: 'XIII',
+    beat: 1,
+    title: 'SLIT CROSS',
+    subtitle: 'R13 // SLIT CROSS',
+    layout: 'upper_split',
+    slits: [
+      { id: 's13_l', pairId: 's13_r', x: 22, y: 480, nx: 1, ny: 0, len: 88 },
+      { id: 's13_r', pairId: 's13_l', x: 518, y: 480, nx: -1, ny: 0, len: 88 },
+    ],
+    kegs: [{ id: 'k13_a', cx: 270, cy: 520, r: 16 }],
+    waves: [[{ type: 'VEX', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'DART', count: 3 }]],
+  },
+  {
+    room: 14,
+    roman: 'XIV',
+    beat: 2,
+    title: 'RIFT GATE',
+    subtitle: 'R14 // RIFT GATE',
+    layout: 'open',
+    gates: [{ id: 'g14', ax: 226, ay: 470, bx: 314, by: 470 }],
+    slits: [
+      { id: 's14_l', pairId: 's14_r', x: 22, y: 390, nx: 1, ny: 0, len: 88 },
+      { id: 's14_r', pairId: 's14_l', x: 518, y: 390, nx: -1, ny: 0, len: 88 },
+    ],
+    prisms: [
+      { id: 'p14_a', cx: 150, cy: 520, r: 15 },
+      { id: 'p14_b', cx: 390, cy: 520, r: 15 },
+    ],
+    waves: [[{ type: 'LANCE', count: 2 }, { type: 'AEGIS', count: 2 }, { type: 'VEX', count: 1 }]],
+  },
+  {
+    room: 15,
+    roman: 'XV',
+    beat: 2,
+    title: 'STAMPEDE',
+    subtitle: 'R15 // THE RAM II',
+    layout: 'side_deflectors',
+    pillars: [
+      { id: 'fp15_a', cx: 185, cy: 510, r: 24 },
+      { id: 'fp15_b', cx: 355, cy: 510, r: 24 },
+    ],
+    kegs: [
+      { id: 'k15_a', cx: 270, cy: 390, r: 16 },
+      { id: 'k15_b', cx: 270, cy: 610, r: 16 },
+    ],
+    slits: [
+      { id: 's15_l', pairId: 's15_r', x: 22, y: 660, nx: 1, ny: 0, len: 84 },
+      { id: 's15_r', pairId: 's15_l', x: 518, y: 310, nx: -1, ny: 0, len: 84 },
+    ],
+    waves: [[{ type: 'RAM', count: 1 }, { type: 'RONIN', count: 1 }]],
+  },
+  {
+    room: 16,
+    roman: 'XVI',
+    beat: 2,
+    title: 'PRISM RIFT',
+    subtitle: 'R16 // PRISM RIFT',
+    layout: 'twin_pillars',
+    slits: [
+      { id: 's16_l', pairId: 's16_r', x: 22, y: 460, nx: 1, ny: 0, len: 88 },
+      { id: 's16_r', pairId: 's16_l', x: 518, y: 460, nx: -1, ny: 0, len: 88 },
+    ],
+    prisms: [{ id: 'p16_a', cx: 270, cy: 500, r: 15 }],
+    kegs: [{ id: 'k16_a', cx: 270, cy: 320, r: 16 }],
+    waves: [[{ type: 'VEX', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'AEGIS', count: 1 }]],
+  },
+  {
+    room: 17,
+    roman: 'XVII',
+    beat: 3,
+    title: 'CROSSWARP',
+    subtitle: 'R17 // CROSSWARP',
+    layout: 'upper_split',
+    gates: [{ id: 'g17', ax: 226, ay: 440, bx: 314, by: 440 }],
+    slits: [
+      { id: 's17_l', pairId: 's17_r', x: 22, y: 320, nx: 1, ny: 0, len: 84 },
+      { id: 's17_r', pairId: 's17_l', x: 518, y: 600, nx: -1, ny: 0, len: 84 },
+    ],
+    waves: [
+      [{ type: 'RONIN', count: 2 }, { type: 'LANCE', count: 2 }],
+      [{ type: 'DART', count: 4 }, { type: 'VEX', count: 2 }],
+    ],
+  },
+  {
+    room: 18,
+    roman: 'XVIII',
+    beat: 3,
+    title: 'OBSIDIAN KILN',
+    subtitle: 'R18 // OBSIDIAN KILN',
+    layout: 'side_deflectors',
+    pillars: [
+      { id: 'fp18_a', cx: 175, cy: 540, r: 24 },
+      { id: 'fp18_b', cx: 365, cy: 540, r: 24 },
+    ],
+    kegs: [
+      { id: 'k18_a', cx: 155, cy: 360, r: 16 },
+      { id: 'k18_b', cx: 385, cy: 360, r: 16 },
+    ],
+    prisms: [{ id: 'p18_a', cx: 270, cy: 480, r: 15 }],
+    slits: [
+      { id: 's18_l', pairId: 's18_r', x: 22, y: 470, nx: 1, ny: 0, len: 88 },
+      { id: 's18_r', pairId: 's18_l', x: 518, y: 470, nx: -1, ny: 0, len: 88 },
+    ],
+    apexGuaranteed: 1,
+    waves: [
+      [{ type: 'AEGIS', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 1 }],
+      [{ type: 'LANCE', count: 2 }, { type: 'DART', count: 4 }],
+    ],
+  },
+  {
+    room: 19,
+    roman: 'XIX',
+    beat: 3,
+    title: 'WARDEN GATE',
+    subtitle: 'R19 // WARDEN GATE',
+    layout: 'twin_pillars',
+    pillars: [
+      { id: 'fp19_a', cx: 175, cy: 590, r: 24 },
+      { id: 'fp19_b', cx: 365, cy: 590, r: 24 },
+    ],
+    kegs: [{ id: 'k19_a', cx: 270, cy: 490, r: 16 }],
+    slits: [
+      { id: 's19_l', pairId: 's19_r', x: 22, y: 420, nx: 1, ny: 0, len: 88 },
+      { id: 's19_r', pairId: 's19_l', x: 518, y: 420, nx: -1, ny: 0, len: 88 },
+    ],
+    waves: [
+      [{ type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 2 }],
+      [{ type: 'DART', count: 5 }, { type: 'AEGIS', count: 2 }, { type: 'RONIN', count: 1 }],
+    ],
+  },
+  {
+    room: 20,
+    roman: 'XX',
+    beat: 3,
+    isBoss: true,
+    bossArchetype: 'rift_warden',
+    title: 'THE RIFT WARDEN',
+    subtitle: 'R20 // THE RIFT WARDEN',
+    layout: 'arbiter_sanctum',
+    slits: [
+      { id: 's20_l', pairId: 's20_r', x: 22, y: 460, nx: 1, ny: 0, len: 96 },
+      { id: 's20_r', pairId: 's20_l', x: 518, y: 460, nx: -1, ny: 0, len: 96 },
+    ],
+    waves: [],
+  },
+];
+
 export function getRoomDef(roomIdx, loopCount = 1) {
-  const list = loopCount === 1 ? ACT1_ROOMS : ROOMS;
+  const list = loopCount === 1 ? ACT1_ROOMS : (loopCount === 2 ? ACT2_ROOMS : ACT2_ROOMS);
   return list[roomIdx] || list[0];
 }
 

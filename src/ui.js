@@ -6,6 +6,9 @@ import { getReadySynergyForCard } from './synergies.js';
 import { MUTATION_BY_ID } from './mutations.js';
 import { PALETTES, PALETTE_ORDER, getPaletteDef, applyPaletteToDocument } from './palettes.js';
 import { DOSSIER_ENTRIES, DOSSIER_ORDER } from './dossier.js';
+import { CURRENT_VERSION, PATCH_NOTES } from './changelog.js';
+
+const SEEN_PATCH_KEY = 'osc_seen_patch_version';
 
 const STORAGE_KEYS = {
   rallyAssist: 'osc_rally_assist',
@@ -41,6 +44,13 @@ export function createDraftAndHudUI(callbacks = {}) {
   const titleDailyMeta = document.getElementById('title-daily-meta');
   const titleRecordsBtn = document.getElementById('title-records-btn');
   const titleOptionsBtn = document.getElementById('title-options-btn');
+  const titlePatchBtn = document.getElementById('title-patch-btn');
+  const titlePatchNew = document.getElementById('title-patch-new');
+  const titlePatchNotesBtn = document.getElementById('title-patch-notes-btn');
+  const titlePatchNewBtn = document.getElementById('title-patch-new-btn');
+  const modalPatchNotes = document.getElementById('modal-patch-notes');
+  const patchNotesList = document.getElementById('patch-notes-list');
+  const patchNotesCloseBtn = document.getElementById('patch-notes-close-btn');
   const titleControlsHint = document.getElementById('title-controls-hint');
 
   const recordsOverlay = document.getElementById('records-overlay');
@@ -173,6 +183,53 @@ export function createDraftAndHudUI(callbacks = {}) {
   let pauseOpen = false;
   let titleOpen = true;
   let recordsOpen = false;
+  let patchNotesOpen = false;
+
+  function syncPatchNewBadge() {
+    let seen = '';
+    try {
+      seen = localStorage.getItem(SEEN_PATCH_KEY) || '';
+    } catch {
+      seen = '';
+    }
+    const isUnseen = seen !== CURRENT_VERSION;
+    if (titlePatchNew) titlePatchNew.classList.toggle('hidden', !isUnseen);
+    if (titlePatchNewBtn) titlePatchNewBtn.classList.toggle('hidden', !isUnseen);
+  }
+  syncPatchNewBadge();
+
+  function renderPatchNotes() {
+    if (!patchNotesList) return;
+    patchNotesList.innerHTML = PATCH_NOTES.map((entry, idx) => {
+      const isLatest = idx === 0;
+      const bullets = (entry.changes || []).map((c) => `<li>${c}</li>`).join('');
+      return `
+        <div class="patch-entry ${isLatest ? 'is-latest' : ''}">
+          <div class="patch-entry-head">
+            <span class="patch-ver">${entry.version}${isLatest ? ' <span class="patch-latest-pill">LATEST</span>' : ''}</span>
+            <span class="patch-tag">${entry.tag}</span>
+          </div>
+          <div class="patch-title">${entry.title}</div>
+          <ul class="patch-bullets">${bullets}</ul>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openPatchNotes() {
+    patchNotesOpen = true;
+    renderPatchNotes();
+    try {
+      localStorage.setItem(SEEN_PATCH_KEY, CURRENT_VERSION);
+    } catch { /* guard */ }
+    syncPatchNewBadge();
+    modalPatchNotes?.classList.remove('hidden');
+  }
+
+  function closePatchNotes() {
+    patchNotesOpen = false;
+    modalPatchNotes?.classList.add('hidden');
+  }
 
   // Auto-detect touch vs PC for Title Controls hint
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
@@ -306,6 +363,12 @@ export function createDraftAndHudUI(callbacks = {}) {
   titleDecreesBtn?.addEventListener('click', () => openDecrees());
   titleRecordsBtn?.addEventListener('click', () => openRecords());
   titleOptionsBtn?.addEventListener('click', () => openPause());
+  titlePatchBtn?.addEventListener('click', () => openPatchNotes());
+  titlePatchNotesBtn?.addEventListener('click', () => openPatchNotes());
+  patchNotesCloseBtn?.addEventListener('click', () => closePatchNotes());
+  modalPatchNotes?.addEventListener('click', (e) => {
+    if (e.target === modalPatchNotes) closePatchNotes();
+  });
   recordsCloseBtn?.addEventListener('click', () => closeRecords());
   decreesCloseBtn?.addEventListener('click', () => closeDecrees());
   decreesClearBtn?.addEventListener('click', () => clearDecrees());
@@ -838,7 +901,7 @@ export function createDraftAndHudUI(callbacks = {}) {
       else if (e.code === 'KeyR') triggerDraftReroll();
       return;
     }
-    if (titleOpen && !pauseOpen && !recordsOpen && (e.code === 'Space' || e.code === 'Enter')) {
+    if (titleOpen && !pauseOpen && !recordsOpen && !patchNotesOpen && (e.code === 'Space' || e.code === 'Enter')) {
       e.preventDefault();
       callbacks.onStartRun?.(false);
     }
@@ -879,8 +942,8 @@ export function createDraftAndHudUI(callbacks = {}) {
     let mobileText = '';
     let cls = '';
 
-    if (roomNum === 10) {
-      text = loopCount > 1 ? `L${loopCount} BOSS // R${loopCount * 10}` : 'BOSS // ROOM 10';
+    if (roomNum === 10 || roomNum === 20) {
+      text = loopCount >= 2 ? `ACT II BOSS // R${roomNum === 20 ? 20 : loopCount * 10}` : 'BOSS // ROOM 10';
       mobileText = 'BOSS';
       cls = 'is-boss';
     } else if (draftRooms.includes(roomNum)) {
@@ -918,7 +981,13 @@ export function createDraftAndHudUI(callbacks = {}) {
       return;
     }
     bossHudEl.classList.remove('hidden');
-    const phaseLabels = { 1: 'PHASE I // DUEL', 2: 'PHASE II // RICOCHET', 3: 'PHASE III // OVERDRIVE' };
+    const nameEl = bossHudEl.querySelector('.boss-hud-name');
+    if (nameEl) {
+      nameEl.textContent = boss.archetype === 'rift_warden' ? 'THE RIFT WARDEN' : 'THE ARBITER';
+    }
+    const phaseLabels = boss.archetype === 'rift_warden'
+      ? { 1: 'PHASE I // WARP DUEL', 2: 'PHASE II // RIFT MIRRORS', 3: 'PHASE III // SINGULARITY' }
+      : { 1: 'PHASE I // DUEL', 2: 'PHASE II // RICOCHET', 3: 'PHASE III // OVERDRIVE' };
     if (bossPhaseTagEl) bossPhaseTagEl.textContent = phaseLabels[boss.phase] || 'PHASE I';
     if (bossPostureFillEl) {
       const pct = Math.max(0, Math.min(100, (boss.posture / boss.maxPosture) * 100));
@@ -1077,6 +1146,9 @@ export function createDraftAndHudUI(callbacks = {}) {
     openRecords,
     closeRecords,
     isRecordsOpen: () => recordsOpen,
+    openPatchNotes,
+    closePatchNotes,
+    isPatchNotesOpen: () => patchNotesOpen,
     syncRecords,
     setDailyModeBadge,
     updateScoreHud,

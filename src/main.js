@@ -64,14 +64,14 @@ import { createFxManager } from './fx.js';
 import { createAudioEngine } from './audio.js';
 import { createMusicEngine } from './music.js';
 import { createHookBus } from './hooks.js';
-import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js';
-import { createDraftAndHudUI } from './ui.js';
+import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js?v=1.8.0';
+import { createDraftAndHudUI } from './ui.js?v=1.8.0';
 import { createDebugConsole } from './debugConsole.js';
 import { createRunRNG } from './rng.js';
 import { createRecordsManager } from './records.js';
 import { CROWNS, getCrownDef } from './crowns.js';
 import { DECREES, computeRunScoreMultiplier } from './decrees.js';
-import { SYNERGIES, SYNERGY_ORDER } from './synergies.js';
+import { SYNERGIES, SYNERGY_ORDER, getActiveSynergies, checkNewSynergies } from './synergies.js?v=1.8.0';
 import { rollGreedDeals } from './greed.js';
 import { PALETTES, getPaletteDef } from './palettes.js';
 import {
@@ -83,7 +83,7 @@ import {
   getStyleSnapshot,
 } from './styleRank.js';
 
-const KILL_POINTS = { DART: 100, AEGIS: 180, LANCE: 180, VEX: 220, RONIN: 240 };
+const KILL_POINTS = { DART: 100, AEGIS: 180, LANCE: 180, VEX: 220, RONIN: 240, RAM: 600 };
 
 // Stop localhost Service Worker cache poisoning during local dev; register SW on GitHub Pages / prod
 if (typeof window !== 'undefined' && navigator.serviceWorker) {
@@ -291,7 +291,7 @@ async function bootstrap() {
     const inputCtrl = createInputController(app.canvas);
 
     const hookBus = createHookBus();
-    const mutMgr = createMutationManager(hookBus);
+    const mutMgr = createMutationManager(hookBus, { getActiveSynergies, checkNewSynergies });
     const rng = createRunRNG();
     const recordsMgr = createRecordsManager();
 
@@ -526,6 +526,10 @@ async function bootstrap() {
           ui.closeDecrees();
           return;
         }
+        if (ui.isPatchNotesOpen()) {
+          ui.closePatchNotes();
+          return;
+        }
         if (ui.isRecordsOpen()) {
           ui.closeRecords();
           return;
@@ -539,7 +543,7 @@ async function bootstrap() {
         }
         ui.openPause();
       } else if ((e.code === 'Space' || e.code === 'Enter') && gameState === 'TITLE') {
-        if (ui.isPauseOpen() || ui.isRecordsOpen() || ui.isDecreesOpen()) return;
+        if (ui.isPauseOpen() || ui.isRecordsOpen() || ui.isDecreesOpen() || ui.isPatchNotesOpen()) return;
         const activeTag = document.activeElement?.tagName;
         if (activeTag === 'BUTTON' && e.code === 'Enter') return; // let focused button click handle Enter
         e.preventDefault();
@@ -887,6 +891,7 @@ async function bootstrap() {
       ui.closeGreed(false);
       ui.closePause();
       ui.closeRecords();
+      ui.closePatchNotes();
 
       run.roomClearPending = false;
       run.roomClearSafe = false;
@@ -959,7 +964,7 @@ async function bootstrap() {
       audio.setYankActive(false);
 
       arena.setLayout(roomDef.layout);
-      arena.setProps(roomDef.gates || [], roomDef.pillars || [], roomDef.kegs || [], roomDef.prisms || []);
+      arena.setProps(roomDef.gates || [], roomDef.pillars || [], roomDef.kegs || [], roomDef.prisms || [], roomDef.slits || []);
       arena.setRoomRoman(roomDef.roman || ROMAN_NUMERALS[currentRoomIndex] || '');
       ui.updatePacingHud(roomDef.room, loopCount);
       syncPlayerParryScale();
@@ -967,7 +972,7 @@ async function bootstrap() {
 
       if (roomDef.isBoss) {
         music.setTrack('boss');
-        recordsMgr.markDossierEncounter('arbiter');
+        recordsMgr.markDossierEncounter(loopCount >= 2 ? 'rift_warden' : 'arbiter');
         boss.spawn(loopCount, activeDecrees, getCrownDef(activeCrownId), rng.next);
         if (skipBossIntro) {
           player.state.x = 270;
@@ -992,6 +997,19 @@ async function bootstrap() {
       stateTimer = 0.35;
     }
 
+    function getDraftPartnerIds(owned = []) {
+      const ownedSet = new Set(Array.isArray(owned) ? owned : []);
+      const partners = [];
+      for (const id of SYNERGY_ORDER) {
+        const syn = SYNERGIES[id];
+        if (!syn?.pair) continue;
+        const [a, b] = syn.pair;
+        if (ownedSet.has(a) && !ownedSet.has(b)) partners.push(b);
+        else if (ownedSet.has(b) && !ownedSet.has(a)) partners.push(a);
+      }
+      return partners;
+    }
+
     function openMutationDraft(roomNum, onDone) {
       gameState = 'DRAFT';
       inputCtrl.setDisabled(true);
@@ -1000,7 +1018,8 @@ async function bootstrap() {
       const baseCards = activeDecrees.includes('scarcity') ? 2 : 3;
       const maxCards = Math.max(1, baseCards - (greedMods.draftPenalty || 0));
       greedMods.draftPenalty = 0;
-      const cards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, [], loopCount);
+      const partnerIds = getDraftPartnerIds(mutMgr.ownedIds);
+      const cards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, [], loopCount, partnerIds);
       ui.openDraft(
         roomNum,
         cards,
@@ -1038,7 +1057,7 @@ async function bootstrap() {
             if (rerolls <= 0) return null;
             rerolls -= 1;
             audio.playCardPick();
-            const nextCards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, excludeIds, loopCount);
+            const nextCards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, excludeIds, loopCount, partnerIds);
             return { cards: nextCards, rerolls };
           },
         }
@@ -1185,6 +1204,7 @@ async function bootstrap() {
       ui.closeGreed(false);
       ui.closePause();
       ui.closeRecords();
+      ui.closePatchNotes();
       ui.closeDecrees();
 
       run.roomClearPending = false;
@@ -1341,7 +1361,7 @@ async function bootstrap() {
       fx.triggerBossFinisher(bx, by);
       audio.playBossDefeat();
       music.setTrack('victory');
-      recordsMgr.recordDossierKill('arbiter');
+      recordsMgr.recordDossierKill(boss.state.archetype === 'rift_warden' ? 'rift_warden' : 'arbiter');
       grantUnlocksWithToast({ bossCleared: true });
 
       const contRoom = getContinuousRoomNumber();
@@ -1551,9 +1571,9 @@ async function bootstrap() {
       print('Cleared all enemies.', 'ok');
     });
 
-    dbg.registerCommand('spawn', 'spawn <dart|aegis|lance|vex|ronin> [n]', 'Spawn enemy', (args, { print }) => {
+    dbg.registerCommand('spawn', 'spawn <dart|aegis|lance|vex|ronin|ram> [n]', 'Spawn enemy', (args, { print }) => {
       const type = (args[0] || '').toUpperCase();
-      if (!ENEMY_TYPES[type]) return print('Types: dart, aegis, lance, vex, ronin', 'err');
+      if (!ENEMY_TYPES[type]) return print('Types: dart, aegis, lance, vex, ronin, ram', 'err');
       const count = Math.max(1, Math.min(10, parseInt(args[1] || '1', 10) || 1));
       const layoutKey = getRoomDef(currentRoomIndex, loopCount).layout;
       for (let i = 0; i < count; i++) {
@@ -1988,6 +2008,17 @@ async function bootstrap() {
       print(`Jumped to Act I R${String(r).padStart(2, '0')} // ${def.title} (${def.roman || r})`, 'ok');
     });
 
+    dbg.registerCommand('act2', 'act2 <11..20>', 'Jump to any Act II room (Loop 2, Wall-Warp Slits & Rift Warden)', (args, { print }) => {
+      const r = parseInt(args[0], 10);
+      if (!Number.isFinite(r) || r < 11 || r > 20) {
+        return print('Usage: act2 <11..20>', 'err');
+      }
+      loopCount = 2;
+      startRoom(r - 11, false);
+      const def = getRoomDef(r - 11, 2);
+      print(`Jumped to Act II R${r} // ${def.title} (${def.roman || r})`, 'ok');
+    });
+
     // Boot directly into Live Brutalist Title Screen
     enterTitleState();
 
@@ -2416,8 +2447,15 @@ async function bootstrap() {
             enemies,
             {
               gates: arena.getActiveGates(),
+              slits: arena.getActiveSlits(),
               kegs: arena.getActiveKegs(),
               prisms: arena.getActivePrisms(),
+              onSlitWarp: (srcSlit, destSlit) => {
+                sparks.spawnBurst(srcSlit.x, srcSlit.y, srcSlit.nx, srcSlit.ny, 10, 0x38BDF8, Math.PI * 2);
+                sparks.spawnBurst(destSlit.x, destSlit.y, destSlit.nx, destSlit.ny, 10, COLORS.coreAccent, Math.PI * 2);
+                audio.playBlinkSwap();
+                handleStyleGain('trick_shot');
+              },
               onKegDetonate: (keg) => detonateKeg(keg),
               onKegIgnite: (keg) => {
                 keg.armed = true;
@@ -2633,9 +2671,60 @@ async function bootstrap() {
         separateEnemies(enemies, allSegments);
 
         for (const k of arena.getActiveKegs()) {
-          if (!k.detonated && k.armed) {
+          if (k.detonated) continue;
+          if (Math.abs(k.vx || 0) > 1 || Math.abs(k.vy || 0) > 1) {
+            k.cx += (k.vx || 0) * simDt;
+            k.cy += (k.vy || 0) * simDt;
+            const hitWall =
+              k.cx <= ARENA_BOUNDS.minX + (k.r || 16) ||
+              k.cx >= ARENA_BOUNDS.maxX - (k.r || 16) ||
+              k.cy <= ARENA_BOUNDS.minY + (k.r || 16) ||
+              k.cy >= ARENA_BOUNDS.maxY - (k.r || 16);
+            if (hitWall) {
+              k.vx = 0;
+              k.vy = 0;
+              detonateKeg(k);
+              continue;
+            }
+          }
+          if (k.armed) {
             k.fuseTimer -= simDt;
             if (k.fuseTimer <= 0) detonateKeg(k);
+          }
+        }
+
+        // The Ram smashing Fracture Pillars & shoving Crimson Kegs during charge
+        for (const e of enemies) {
+          if (!e || !e.alive || e.type !== 'RAM' || e.aiState !== 'charge') continue;
+          for (const p of [...arena.getActivePillars()]) {
+            if (Math.hypot(e.x - p.cx, e.y - p.cy) <= e.radius + (p.r || 24) + 6) {
+              arena.shatterPillar(p.id);
+              arena.stampCraterScar(p.cx, p.cy, app.renderer);
+              sparks.spawnBurst(p.cx, p.cy, 0, -1, 16, COLORS.coreAccent, Math.PI * 2);
+              audio.playPillarShatter();
+              e.stunTimer = 1.1;
+              e.aiState = 'recover';
+              e.aiTimer = 1.1;
+              e.vx = 0;
+              e.vy = 0;
+              e.hp = Math.max(0, (e.hp || 1) - 1);
+              if (e.hp <= 0) killEnemy(e, true);
+              break;
+            }
+          }
+          if (!e.alive || e.aiState !== 'charge') continue;
+          for (const k of arena.getActiveKegs()) {
+            if (k.detonated) continue;
+            if (Math.hypot(e.x - k.cx, e.y - k.cy) <= e.radius + (k.r || 16) + 8) {
+              const ang = Number.isFinite(e.chargeAngle) ? e.chargeAngle : e.facing;
+              k.vx = Math.cos(ang) * 440;
+              k.vy = Math.sin(ang) * 440;
+              k.cx += Math.cos(ang) * 18;
+              k.cy += Math.sin(ang) * 18;
+              k.armed = true;
+              k.fuseTimer = Math.max(k.fuseTimer || 0.6, 0.6);
+              audio.playShieldClang();
+            }
           }
         }
 

@@ -973,6 +973,55 @@ body {
   pointer-events: none !important;
 }
 
+/* Title Patch Notes Trigger & Modal */
+.title-patch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid var(--border-ink);
+  padding: 3px 8px;
+  cursor: pointer;
+  color: var(--ink-gold);
+  transition: border-color 0.12s ease, transform 0.12s ease;
+}
+.title-patch-btn:hover { border-color: var(--ink-gold); transform: translateY(-1px); }
+.patch-new-badge {
+  padding: 1px 4px;
+  background: var(--ink-crimson);
+  color: var(--ink-bone);
+  font-family: var(--font-stamp);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.patch-notes-card { max-width: 360px; max-height: 88%; display: flex; flex-direction: column; }
+.patch-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  padding-right: 4px;
+  text-align: left;
+  touch-action: pan-y;
+}
+.patch-entry {
+  padding: 8px 10px;
+  background: var(--ink-void);
+  border: 2px solid var(--border-ink);
+  box-shadow: 3px 3px 0 #000;
+}
+.patch-entry.is-latest { border-color: var(--ink-gold); }
+.patch-entry-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+.patch-ver { font-family: var(--font-display); font-size: 11px; color: var(--ink-gold); }
+.patch-tag { font-family: var(--font-stamp); font-size: 7px; color: var(--ink-muted); }
+.patch-latest-pill { padding: 1px 4px; background: var(--ink-gold); color: var(--ink-void); font-family: var(--font-stamp); font-size: 7px; font-weight: 700; }
+.patch-title { font-family: var(--font-stamp); font-size: 9px; color: var(--ink-bone); margin-bottom: 4px; }
+.patch-bullets { list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 9px; line-height: 1.35; color: var(--ink-muted); }
+.patch-bullets li::before { content: '▸ '; color: var(--ink-crimson); }
+
 .draft-reroll-btn {
   margin-top: 12px;
   padding: 9px 18px;

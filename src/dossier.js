@@ -39,6 +39,22 @@ export const DOSSIER_ENTRIES = {
     counterplay: 'Bats straight Tier 1 shots back at you—Parry the return to break its guard, or kill it with Bank Shots, Tier 2/3, or Keg blasts.',
     iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,6 28,26 18,22 8,26" fill="#161923" stroke="#F4F4F0" stroke-width="1.8"/><line x1="25" y1="8" x2="29" y2="26" stroke="#E63946" stroke-width="2.4"/></svg>',
   },
+  ram: {
+    id: 'ram',
+    name: 'THE RAM',
+    tag: 'MID-BOSS // R05',
+    color: '#F5B841',
+    counterplay: 'Telegraphs wall-to-wall charges that smash Fracture Pillars & shove Crimson Kegs—bait it into a Pillar or blast it with a shoved Keg / Tier 2+ shot.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,6 30,20 24,30 12,30 6,20" fill="#1F2430" stroke="#F5B841" stroke-width="2"/><polygon points="8,12 14,18 6,22" fill="#E63946"/><polygon points="28,12 22,18 30,22" fill="#E63946"/></svg>',
+  },
+  rift_warden: {
+    id: 'rift_warden',
+    name: 'RIFT WARDEN',
+    tag: 'BOSS // ACT II',
+    color: '#38BDF8',
+    counterplay: 'Uses paired Wall-Warp Slits to flank and launch warp-waves—fire through Slits for Bank Crits and Parry its Blink-Volleys.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,5 30,18 18,31 6,18" fill="#0E2230" stroke="#38BDF8" stroke-width="2"/><polygon points="18,10 25,18 18,26 11,18" fill="#F4F4F0" opacity="0.85"/><line x1="4" y1="18" x2="32" y2="18" stroke="#F5B841" stroke-width="1.5"/></svg>',
+  },
   apex: {
     id: 'apex',
     name: 'GILDED APEX',
@@ -57,7 +73,7 @@ export const DOSSIER_ENTRIES = {
   },
 };
 
-export const DOSSIER_ORDER = ['dart', 'aegis', 'lance', 'vex', 'ronin', 'apex', 'arbiter'];
+export const DOSSIER_ORDER = ['dart', 'aegis', 'lance', 'vex', 'ronin', 'ram', 'apex', 'arbiter', 'rift_warden'];
 
 export function createDefaultDossier() {
   const out = {};
@@ -90,6 +106,8 @@ export function mapFatalLabelToDossierKey(label = '') {
   if (up.includes('LANCE')) return 'lance';
   if (up.includes('VEX')) return 'vex';
   if (up.includes('AEGIS')) return 'aegis';
+  if (up.includes('RIFT')) return 'rift_warden';
+  if (up.includes('RAM')) return 'ram';
   if (up.includes('RONIN')) return 'ronin';
   if (up.includes('DART')) return 'dart';
   return null;

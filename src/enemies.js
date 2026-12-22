@@ -50,6 +50,15 @@ export const ENEMY_TYPES = {
     deflectHalfArc: (75 * Math.PI) / 180,
     shatterColors: [COLORS.playerArmor, COLORS.tier3, COLORS.enemyDark],
   },
+  RAM: {
+    type: 'RAM',
+    radius: 26,
+    mass: 5.0,
+    speed: 96,
+    chargeSpeed: 540,
+    maxHp: 4,
+    shatterColors: [COLORS.coreAccent, COLORS.tier3, COLORS.enemyDark],
+  },
 };
 
 let nextEnemyUid = 1;
@@ -165,6 +174,15 @@ export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecree
     base.deflectCooldown = 0;
     base.deflectFlash = 0;
     base.strafeSign = uid % 2 === 0 ? 1 : -1;
+  } else if (type === 'RAM') {
+    base.hp = ENEMY_TYPES.RAM.maxHp;
+    base.maxHp = ENEMY_TYPES.RAM.maxHp;
+    base.aiState = 'pace';
+    base.aiTimer = 1.1;
+    base.chargeAngle = Math.PI * 0.5;
+    base.beamEndX = x;
+    base.beamEndY = y;
+    base.beamActive = false;
   }
 
   return base;
@@ -401,6 +419,61 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       const perpY = dxToPlayer / distToPlayer;
       enemy.vx = perpX * spec.speed * 0.9 * enemy.strafeSign * sm;
       enemy.vy = perpY * spec.speed * 0.9 * enemy.strafeSign * sm;
+    }
+  } else if (enemy.type === 'RAM') {
+    const spec = ENEMY_TYPES.RAM;
+    enemy.aiTimer -= dt;
+    enemy.beamActive = false;
+    if (enemy.aiState === 'pace') {
+      const diff = shortestAngleDiff(enemy.facing, angleToPlayer);
+      enemy.facing += Math.sign(diff) * Math.min(Math.abs(diff), 4.2 * dt);
+      enemy.vx = (dxToPlayer / distToPlayer) * spec.speed * 0.65 * sm;
+      enemy.vy = (dyToPlayer / distToPlayer) * spec.speed * 0.65 * sm;
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'telegraph';
+        enemy.aiTimer = 0.65;
+        enemy.chargeAngle = angleToPlayer;
+        enemy.facing = angleToPlayer;
+        const hit = castSegmentRay(enemy.x, enemy.y, enemy.chargeAngle, allSegments);
+        enemy.beamEndX = hit.x;
+        enemy.beamEndY = hit.y;
+      }
+    } else if (enemy.aiState === 'telegraph') {
+      enemy.vx = -Math.cos(enemy.chargeAngle) * 32;
+      enemy.vy = -Math.sin(enemy.chargeAngle) * 32;
+      const hit = castSegmentRay(enemy.x, enemy.y, enemy.chargeAngle, allSegments);
+      enemy.beamEndX = hit.x;
+      enemy.beamEndY = hit.y;
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'charge';
+        enemy.aiTimer = 0.78;
+        enemy.vx = Math.cos(enemy.chargeAngle) * spec.chargeSpeed * sm;
+        enemy.vy = Math.sin(enemy.chargeAngle) * spec.chargeSpeed * sm;
+        callbacks?.onRamCharge?.(enemy);
+      }
+    } else if (enemy.aiState === 'charge') {
+      const hitWall =
+        enemy.x <= ARENA_BOUNDS.minX + enemy.radius + 3 ||
+        enemy.x >= ARENA_BOUNDS.maxX - enemy.radius - 3 ||
+        enemy.y <= ARENA_BOUNDS.minY + enemy.radius + 3 ||
+        enemy.y >= ARENA_BOUNDS.maxY - enemy.radius - 3;
+      if (hitWall || enemy.aiTimer <= 0) {
+        enemy.aiState = 'recover';
+        enemy.aiTimer = 0.75;
+        enemy.vx = 0;
+        enemy.vy = 0;
+        if (hitWall) callbacks?.onRamWallSlam?.(enemy);
+      } else {
+        enemy.vx = Math.cos(enemy.chargeAngle) * spec.chargeSpeed * sm;
+        enemy.vy = Math.sin(enemy.chargeAngle) * spec.chargeSpeed * sm;
+      }
+    } else {
+      enemy.vx *= Math.exp(-10 * dt);
+      enemy.vy *= Math.exp(-10 * dt);
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'pace';
+        enemy.aiTimer = 1.05;
+      }
     }
   }
 

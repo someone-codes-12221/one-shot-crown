@@ -430,10 +430,34 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
     Math.max(1, Math.ceil((speed * dt) / (r * PHYSICS_CONFIG.subStepFactor)))
   );
   const subDt = dt / steps;
+  if (bullet.warpCooldown > 0) {
+    bullet.warpCooldown = Math.max(0, bullet.warpCooldown - dt);
+  }
 
   for (let s = 0; s < steps; s++) {
     bullet.x += bullet.vx * subDt;
     bullet.y += bullet.vy * subDt;
+
+    if (callbacks?.slits && bullet.isPrimary && (bullet.warpCooldown || 0) <= 0) {
+      for (let sIdx = 0; sIdx < callbacks.slits.length; sIdx++) {
+        const sl = callbacks.slits[sIdx];
+        const half = (sl.len || 88) * 0.5;
+        if (Math.abs(bullet.x - sl.x) <= r + 14 && Math.abs(bullet.y - sl.y) <= half) {
+          const dest = callbacks.slits.find((other) => other.id === sl.pairId);
+          if (dest) {
+            const relY = bullet.y - sl.y;
+            bullet.x = dest.x + dest.nx * (r + 18);
+            bullet.y = Math.max(ARENA_BOUNDS.minY + r + 4, Math.min(ARENA_BOUNDS.maxY - r - 4, dest.y + relY));
+            bullet.warpCooldown = 0.22;
+            bullet.bouncesSinceParry = (bullet.bouncesSinceParry || 0) + 1;
+            sl.flash = 1;
+            dest.flash = 1;
+            callbacks.onSlitWarp?.(sl, dest, bullet);
+            break;
+          }
+        }
+      }
+    }
 
     if (callbacks?.gates && bullet.isPrimary && (bullet.gateCooldown || 0) <= 0) {
       for (let g = 0; g < callbacks.gates.length; g++) {
@@ -630,6 +654,33 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
             }
             e.hitCooldown = ENEMY_CONFIG.pierceHitCooldown;
             callbacks?.onEnemyKill?.(e, false);
+            continue;
+          }
+
+          if (e.type === 'RAM') {
+            if (bullet.tier <= 1 && (bullet.bouncesSinceParry || 0) === 0 && (e.stunTimer || 0) <= 0) {
+              bullet.x = e.x + nx * (hitR + 2);
+              bullet.y = e.y + ny * (hitR + 2);
+              const vn = bullet.vx * nx + bullet.vy * ny;
+              if (vn < 0) {
+                bullet.vx -= 2 * vn * nx;
+                bullet.vy -= 2 * vn * ny;
+                const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
+                bullet.vx = (bullet.vx / vLen) * bullet.speed;
+                bullet.vy = (bullet.vy / vLen) * bullet.speed;
+              }
+              e.hitCooldown = ENEMY_CONFIG.pierceHitCooldown;
+              callbacks?.onShieldDeflect?.(e, bullet.x, bullet.y, nx, ny);
+              continue;
+            }
+            const dmg = (e.stunTimer || 0) > 0 ? 2 : 1;
+            e.hp = Math.max(0, (e.hp || 1) - dmg);
+            e.hitCooldown = 0.22;
+            if (e.hp <= 0) {
+              callbacks?.onEnemyKill?.(e, true);
+            } else {
+              callbacks?.onShieldDeflect?.(e, bullet.x, bullet.y, nx, ny);
+            }
             continue;
           }
 

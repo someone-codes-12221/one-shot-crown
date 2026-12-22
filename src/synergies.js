@@ -87,14 +87,15 @@ export function checkNewSynergies(ownedIds = [], alreadyActiveIds = []) {
 
 export function getReadySynergyForCard(cardId, ownedIds = []) {
   if (!cardId) return null;
-  const ownedSet = new Set(ownedIds);
+  const safeOwned = Array.isArray(ownedIds) ? ownedIds : [];
+  const ownedSet = new Set(safeOwned);
   for (const id of SYNERGY_ORDER) {
     const syn = SYNERGIES[id];
     if (syn.pair[0] === cardId && ownedSet.has(syn.pair[1]) && !ownedSet.has(cardId)) {
-      return { synergy: syn, partnerId: syn.pair[1] };
+      return { id: syn.id, name: syn.name, synergy: syn, partnerId: syn.pair[1] };
     }
     if (syn.pair[1] === cardId && ownedSet.has(syn.pair[0]) && !ownedSet.has(cardId)) {
-      return { synergy: syn, partnerId: syn.pair[0] };
+      return { id: syn.id, name: syn.name, synergy: syn, partnerId: syn.pair[0] };
     }
   }
   return null;
