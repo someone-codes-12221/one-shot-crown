@@ -158,6 +158,23 @@ export function buildArenaContainer(renderer = null) {
   });
   floorContainer.addChild(grainSprite);
 
+  const romanStyle = new PIXI.TextStyle({
+    fontFamily: '"Archivo Black", Impact, sans-serif',
+    fontSize: 132,
+    fontWeight: '900',
+    fill: COLORS.playerArmor,
+    align: 'center',
+  });
+  const romanText = new PIXI.Text({ text: '', style: romanStyle });
+  romanText.anchor.set(0.5);
+  romanText.position.set(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5);
+  romanText.alpha = 0.06;
+  floorContainer.addChild(romanText);
+
+  function setRoomRoman(romanStr = '') {
+    romanText.text = romanStr || '';
+  }
+
   // Persistent Ink-Scar Floor RenderTexture (v1.4.0)
   let floorRT = null;
   try {
@@ -378,6 +395,9 @@ export function buildArenaContainer(renderer = null) {
     }
     brackets.stroke({ width: 1.5, color: c.wallEdge, alpha: 0.16 });
 
+    romanStyle.fill = c.chalkInk || c.wallEdge;
+    romanText.style = romanStyle;
+
     drawInnerRail();
   }
   drawInnerRail();
@@ -440,6 +460,8 @@ export function buildArenaContainer(renderer = null) {
   let activeSegments = WALL_SEGMENTS;
   let activeGates = [];
   let activePillars = [];
+  let activeKegs = [];
+  let activePrisms = [];
   let dynamicSegments = [];
   const gateFlashTimers = {};
   const propsGfx = new PIXI.Graphics();
@@ -456,9 +478,21 @@ export function buildArenaContainer(renderer = null) {
     }
   }
 
-  function setProps(gatesDef = [], pillarsDef = []) {
+  function setProps(gatesDef = [], pillarsDef = [], kegsDef = [], prismsDef = []) {
     activeGates = gatesDef.map((g) => ({ ...g }));
     activePillars = pillarsDef.map((p) => ({ ...p }));
+    activeKegs = kegsDef.map((k) => ({
+      ...k,
+      r: k.r || 16,
+      detonated: false,
+      armed: false,
+      fuseTimer: 0,
+    }));
+    activePrisms = prismsDef.map((p) => ({
+      ...p,
+      r: p.r || 15,
+      cooldown: 0,
+    }));
     rebuildDynamicSegments();
   }
 
@@ -469,6 +503,14 @@ export function buildArenaContainer(renderer = null) {
   function addDynamicPillar(p) {
     activePillars.push({ ...p });
     rebuildDynamicSegments();
+  }
+
+  function addDynamicKeg(k) {
+    activeKegs.push({ ...k, r: k.r || 16, detonated: false, armed: false, fuseTimer: 0 });
+  }
+
+  function addDynamicPrism(p) {
+    activePrisms.push({ ...p, r: p.r || 15, cooldown: 0 });
   }
 
   function shatterPillar(pillarId) {
@@ -531,6 +573,51 @@ export function buildArenaContainer(renderer = null) {
         .lineTo(p.cx - rx * 0.2, p.cy + ry * 0.55)
         .stroke({ width: 1.4, color: COLORS.tier3, alpha: veinAlpha });
     }
+
+    // Crimson Kegs
+    for (const k of activeKegs) {
+      if (k.detonated) continue;
+      const kr = k.r || 16;
+      const pulse = k.armed ? (0.55 + 0.45 * Math.sin(elapsed * 28)) : 0;
+      propsGfx
+        .circle(k.cx, k.cy, kr)
+        .fill({ color: k.armed ? 0x3A1018 : COLORS.enemyDark })
+        .stroke({ width: k.armed ? 2.4 : 1.8, color: k.armed ? COLORS.tier3 : currentEdgeColor, alpha: 0.92 });
+      propsGfx
+        .rect(k.cx - kr * 0.65, k.cy - 3, kr * 1.3, 6)
+        .fill({ color: COLORS.tier3, alpha: k.armed ? 0.95 : 0.78 });
+      propsGfx
+        .moveTo(k.cx, k.cy - kr * 0.5).lineTo(k.cx, k.cy + kr * 0.5)
+        .stroke({ width: 2, color: k.armed ? COLORS.playerArmor : COLORS.tier3, alpha: 0.9 });
+      if (k.armed) {
+        const ringR = kr + 6 + (1 - Math.min(1, k.fuseTimer / 0.45)) * 18;
+        propsGfx
+          .circle(k.cx, k.cy, ringR)
+          .stroke({ width: 1.6, color: COLORS.tier3, alpha: pulse });
+      }
+    }
+
+    // Split Prisms
+    for (const pr of activePrisms) {
+      if (pr.cooldown > 0) {
+        pr.cooldown = Math.max(0, pr.cooldown - dt);
+      }
+      const ready = pr.cooldown <= 0;
+      const r = pr.r || 15;
+      if (ready) {
+        propsGfx
+          .poly([pr.cx, pr.cy - r, pr.cx + r, pr.cy, pr.cx, pr.cy + r, pr.cx - r, pr.cy])
+          .fill({ color: 0x0E2230, alpha: 0.88 })
+          .stroke({ width: 2, color: 0x38BDF8, alpha: 0.96 });
+        propsGfx
+          .poly([pr.cx, pr.cy - r * 0.48, pr.cx + r * 0.48, pr.cy, pr.cx, pr.cy + r * 0.48, pr.cx - r * 0.48, pr.cy])
+          .fill({ color: currentEdgeColor, alpha: 0.85 });
+      } else {
+        propsGfx
+          .poly([pr.cx, pr.cy - r, pr.cx + r, pr.cy, pr.cx, pr.cy + r, pr.cx - r, pr.cy])
+          .stroke({ width: 1.4, color: 0x38BDF8, alpha: 0.32 });
+      }
+    }
   }
 
   function setLayout(layoutKey) {
@@ -589,17 +676,22 @@ export function buildArenaContainer(renderer = null) {
     setProps,
     addDynamicGate,
     addDynamicPillar,
+    addDynamicKeg,
+    addDynamicPrism,
     shatterPillar,
     triggerGateFlash,
     renderProps,
     getActiveSegments: () => activeSegments.concat(dynamicSegments),
     getActiveGates: () => activeGates,
     getActivePillars: () => activePillars,
+    getActiveKegs: () => activeKegs,
+    getActivePrisms: () => activePrisms,
     triggerWallFlash,
     updateWallFlashes,
     kickWallSegment,
     updateWallRecoil,
     applyPalette,
+    setRoomRoman,
     clearFloorScars,
     stampKillScar,
     stampBeamScar,
@@ -1239,6 +1331,31 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
       root.addChild(b);
       brackets.push({ gfx: b, sx, sy });
     }
+  } else if (type === 'RONIN') {
+    const cloak = new PIXI.Graphics();
+    cloak
+      .poly([12, 0, -14, -14, -8, 0, -14, 14])
+      .fill({ color: COLORS.enemyDark })
+      .stroke({ width: 1.8, color: COLORS.playerArmor });
+    cloak
+      .poly([4, 0, -10, -7, -6, 0, -10, 7])
+      .fill({ color: COLORS.tier3, alpha: 0.9 });
+    root.addChild(cloak);
+
+    shieldGroup = new PIXI.Container();
+    const blade = new PIXI.Graphics();
+    blade
+      .moveTo(10, -15)
+      .lineTo(17, 0)
+      .lineTo(10, 15)
+      .stroke({ width: 3.2, color: COLORS.playerArmor, alpha: 0.96 });
+    blade
+      .moveTo(11, -13)
+      .lineTo(16, 0)
+      .lineTo(11, 13)
+      .stroke({ width: 1.4, color: COLORS.tier3, alpha: 0.95 });
+    shieldGroup.addChild(blade);
+    root.addChild(shieldGroup);
   }
 
   function updateSpawnTelegraph(active, progress, x, y, facing, elapsed) {
@@ -1408,6 +1525,17 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
             .lineTo(enemy.x, enemy.y)
             .stroke({ width: 0.8, color: COLORS.hostileOrange, alpha: 0.7 });
         }
+      }
+    } else if (type === 'RONIN') {
+      root.rotation = facing;
+      root.scale.set(popScale);
+      if (shieldGroup) {
+        shieldGroup.rotation = enemy.deflectFlash > 0 ? Math.sin(elapsed * 45) * 0.25 : 0;
+      }
+      if (enemy.deflectFlash > 0) {
+        beamGfx
+          .circle(enemy.x + Math.cos(facing) * 14, enemy.y + Math.sin(facing) * 14, 12)
+          .stroke({ width: 2.2, color: COLORS.coreAccent, alpha: Math.min(1, enemy.deflectFlash / 0.18) });
       }
     }
 
@@ -1888,6 +2016,7 @@ export function createMutationFxLayer(worldContainer) {
 
   const wires = []; // max 4
   const phantoms = []; // max 12
+  const phantomShards = []; // max 12 (Split Prism isolated shards)
   const shards = []; // max 18
   const mines = []; // max 10
   const echoSlashes = []; // max 4
@@ -1916,6 +2045,22 @@ export function createMutationFxLayer(worldContainer) {
       bouncesLeft: 1,
       canShatter,
       life: 1.1,
+    });
+  }
+
+  function spawnPhantomShard(x, y, angle, speed = 780) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(angle)) return;
+    if (phantomShards.length >= 12) phantomShards.shift();
+    phantomShards.push({
+      isPrimary: false,
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      radius: 5,
+      bouncesLeft: 1,
+      life: 1.4,
+      maxLife: 1.4,
     });
   }
 
@@ -2056,6 +2201,7 @@ export function createMutationFxLayer(worldContainer) {
   function clearAll() {
     wires.length = 0;
     phantoms.length = 0;
+    phantomShards.length = 0;
     shards.length = 0;
     mines.length = 0;
     echoSlashes.length = 0;
@@ -2124,6 +2270,26 @@ export function createMutationFxLayer(worldContainer) {
         ])
         .fill({ color: 0xA78BFA, alpha: 0.82 })
         .stroke({ width: 1, color: 0xF4F4F0, alpha: 0.9 });
+    }
+
+    // Split Prism Phantom Shards
+    for (let i = 0; i < phantomShards.length; i++) {
+      const s = phantomShards[i];
+      const ang = Math.atan2(s.vy, s.vx);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const px = -sin;
+      const py = cos;
+      const alpha = Math.max(0, Math.min(1, s.life / (s.maxLife || 1.4)));
+      phantomGfx
+        .poly([
+          s.x + cos * 10, s.y + sin * 10,
+          s.x - cos * 3 + px * 4.5, s.y - sin * 3 + py * 4.5,
+          s.x - cos * 7, s.y - sin * 7,
+          s.x - cos * 3 - px * 4.5, s.y - sin * 3 - py * 4.5,
+        ])
+        .fill({ color: 0x38BDF8, alpha: 0.9 * alpha })
+        .stroke({ width: 1.1, color: COLORS.playerArmor, alpha: 0.95 * alpha });
     }
 
     // Glass Shards
@@ -2287,12 +2453,14 @@ export function createMutationFxLayer(worldContainer) {
   return {
     wires,
     phantoms,
+    phantomShards,
     shards,
     mines,
     echoSlashes,
     novaRings,
     spawnTetherWire,
     spawnPrismPhantom,
+    spawnPhantomShard,
     spawnGlassShard,
     spawnPhantomMine,
     spawnEchoSlash,

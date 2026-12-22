@@ -1,9 +1,21 @@
-# ONE-SHOT CROWN — Handoff (`v1.5.0`)
+# ONE-SHOT CROWN — Handoff (`v1.7.0`)
 
 ## Current State
-- **Version:** `v1.5.0 (Midnight Zine, Arbiter Rework & Enemy Dossier)`
-- **Branch:** `main` (**manual-only deploy rule**: do NOT run `git push` or deploy in future turns unless explicitly authorized).
-- **Verified:** All 25 ES modules pass `node --check`, import/export resolution, `index.html` DOM ID matching, `while`-loop iteration guards (`< 64`), relative `./` GitHub Pages subpath & PWA (`sw.js` `oneshot-crown-v1.5.0`) audit, and PixiJS v8 compliance. All 47 Debug Console commands preserved.
+- **Version:** `v1.7.0 (Crimson Kegs, Split Prisms & The Ronin)`
+- **Branch:** `main` (**manual-only deploy rule**: do NOT run `git push` or deploy unless explicitly authorized).
+- **Verified:** All 26 ES modules + `sw.js` pass `node --check`, case-sensitive import/export resolution, `index.html` DOM ID matching, `worldContainer.pivot` `(0, 0)` regression check, and PixiJS v8 compliance. All 49 Debug Console commands preserved (`spawn` + `ronin`, `spawnprop` + `keg|prism`).
+
+## Key Updates in `v1.7.0`
+- **Crimson Kegs:** Placed in Act I `R05/R08/R09` and Loop 2+; player-safe `118px` blast, instant on T2+/banked T1/Phantom Shard/Lance beam, `0.45s` fuse on unbanked T1, non-recursive `0.08s` chain fuse, `playKegBlast()`.
+- **Split Prisms:** Placed in Act I `R04/R06/R08` and Loop 2+; `3.0s` cooldown, spawns 2 isolated `phantomShards[]` (`±28°`, max 12, 1 wall bounce, `1.4s` life), `playPrismSplit()`.
+- **The Ronin:** Introduced in `R05/R07/R08/R09` and Loop 2+; mid-range pacing, `±75°` straight-T1 blade deflect with anti-trap pushout + `playRoninDeflect()`, countered by T2/3, banked T1/flank, Phantom Shards, or Kegs; added to `src/dossier.js`.
+
+## Key Updates in `v1.6.0`
+- `src/arenas.js`, `src/sprites.js`, `index.html`, `style.css`, `src/main.js`: Added `ACT1_ROOMS` 3-beat Act I arc (`R01–R10`), `I–X` floor Roman watermark (`setRoomRoman`), and `1.15s` non-blocking `#room-title-banner` (`R04 // CROSSFIRE`).
+- `src/config.js`, `src/mutations.js`, `src/ui.js`, `src/main.js`: Switched Act I to Drafts on `R2/4/6/8` & Greed Deals on `R3/5/7` (synced with HUD `D:R0X`), added deterministic Synergy-partner weighting (`65%` R4, `85%` R6/R8), and registered `act1 <1..10>` debug command (49 total).
+
+## Key Updates in `v1.5.1`
+- `src/styleRank.js`, `src/main.js`, `src/audio.js`, `src/ui.js`, `index.html`, `style.css`, `sw.js`: Added Live Style Rank (`C`..`CROWN`, `0–650` meter, `1.4s` grace, `1.00x–1.75x` score multiplier, `playStyleUp`, inline `#hud-style-badge`, `PEAK STYLE` on end screens, `style` debug command -> 48 total, `sw.js` `oneshot-crown-v1.5.1-style`).
 
 ## Key Updates in `v1.5.0`
 - `src/dossier.js`, `src/records.js`, `src/ui.js`, `index.html`, `style.css`, `src/main.js`: Added persistent Enemy Dossier (`dart`, `aegis`, `lance`, `vex`, `apex`, `arbiter`) with `RUN RECORDS` | `ENEMY DOSSIER` tabs in Records, kill/fatality/encounter tracking, and `dossier <unlockall|reset>` debug command (47 total).

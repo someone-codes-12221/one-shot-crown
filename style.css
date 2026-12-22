@@ -913,6 +913,66 @@ body {
 .reroll-pill, .mobile-reroll-pill { color: var(--ink-gold); font-family: var(--font-stamp); font-weight: 700; }
 .mobile-reroll-pill { font-size: 8px; padding: 1px 4px; background: var(--ink-void); border: 1px solid var(--ink-gold); flex-shrink: 0; }
 
+/* Inline Midnight Zine Style Rank Badge */
+.hud-style-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 1px 5px 3px;
+  background: var(--ink-plate);
+  border: 2px solid var(--ink-muted);
+  color: var(--ink-muted);
+  font-family: var(--font-display);
+  font-size: 9px;
+  line-height: 1;
+  transform: skewX(-4deg);
+  transition: transform 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.hud-style-badge.rank-C { border-color: var(--ink-muted); color: var(--ink-muted); }
+.hud-style-badge.rank-B { border-color: var(--ink-bone); color: var(--ink-bone); }
+.hud-style-badge.rank-A { border-color: var(--ink-cyan); color: var(--ink-cyan); }
+.hud-style-badge.rank-S { border-color: var(--ink-gold); color: var(--ink-gold); }
+.hud-style-badge.rank-CROWN { border-color: var(--ink-crimson); color: var(--ink-crimson); box-shadow: 2px 2px 0 #000; }
+.hud-style-badge.style-pop { transform: skewX(-4deg) scale(1.18); }
+.hud-style-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.hud-style-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: currentColor;
+  transition: width 0.08s linear;
+}
+
+.room-title-banner {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%) skewX(-4deg);
+  z-index: 14;
+  padding: 5px 14px;
+  background: var(--ink-void);
+  border: 2px solid var(--ink-bone);
+  box-shadow: 4px 4px 0 var(--ink-gold);
+  color: var(--ink-bone);
+  font-family: var(--font-stamp);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none !important;
+}
+
 .draft-reroll-btn {
   margin-top: 12px;
   padding: 9px 18px;

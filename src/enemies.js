@@ -42,6 +42,14 @@ export const ENEMY_TYPES = {
     postReleaseGrace: 0.45,
     shatterColors: [COLORS.enemySlate, COLORS.enemySteel, COLORS.hostileOrange],
   },
+  RONIN: {
+    type: 'RONIN',
+    radius: 16,
+    mass: 1.3,
+    speed: 128,
+    deflectHalfArc: (75 * Math.PI) / 180,
+    shatterColors: [COLORS.playerArmor, COLORS.tier3, COLORS.enemyDark],
+  },
 };
 
 let nextEnemyUid = 1;
@@ -152,6 +160,11 @@ export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecree
     base.postReleaseGrace = 0;
     base.capturedBullet = false;
     base.aimAngle = Math.PI * 0.5;
+  } else if (type === 'RONIN') {
+    base.aiState = 'pace';
+    base.deflectCooldown = 0;
+    base.deflectFlash = 0;
+    base.strafeSign = uid % 2 === 0 ? 1 : -1;
   }
 
   return base;
@@ -166,6 +179,12 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
   }
   if (enemy.ramCooldown > 0) {
     enemy.ramCooldown = Math.max(0, enemy.ramCooldown - dt);
+  }
+  if (enemy.deflectCooldown > 0) {
+    enemy.deflectCooldown = Math.max(0, enemy.deflectCooldown - dt);
+  }
+  if (enemy.deflectFlash > 0) {
+    enemy.deflectFlash = Math.max(0, enemy.deflectFlash - dt);
   }
 
   if (enemy.spawningTimer > 0) {
@@ -366,6 +385,22 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
         enemy.vy = perpY * spec.speed * 0.7;
       }
       enemy.facing = angleToPlayer;
+    }
+  } else if (enemy.type === 'RONIN') {
+    const spec = ENEMY_TYPES.RONIN;
+    const diff = shortestAngleDiff(enemy.facing, angleToPlayer);
+    enemy.facing += Math.sign(diff) * Math.min(Math.abs(diff), 6.2 * dt);
+    if (distToPlayer > 235) {
+      enemy.vx = (dxToPlayer / distToPlayer) * spec.speed * sm;
+      enemy.vy = (dyToPlayer / distToPlayer) * spec.speed * sm;
+    } else if (distToPlayer < 135) {
+      enemy.vx = (-dxToPlayer / distToPlayer) * spec.speed * 0.85 * sm;
+      enemy.vy = (-dyToPlayer / distToPlayer) * spec.speed * 0.85 * sm;
+    } else {
+      const perpX = -dyToPlayer / distToPlayer;
+      const perpY = dxToPlayer / distToPlayer;
+      enemy.vx = perpX * spec.speed * 0.9 * enemy.strafeSign * sm;
+      enemy.vy = perpY * spec.speed * 0.9 * enemy.strafeSign * sm;
     }
   }
 

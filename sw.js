@@ -1,10 +1,11 @@
-const CACHE_NAME = 'oneshot-crown-v1.5.1-sync';
+const CACHE_NAME = 'oneshot-crown-v1.7.0';
 const PRECACHE_URLS = [
   './',
   './index.html',
   './style.css',
   './manifest.json',
   './src/main.js',
+  './src/styleRank.js',
 ];
 
 self.addEventListener('install', (event) => {

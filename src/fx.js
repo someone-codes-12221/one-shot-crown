@@ -230,6 +230,23 @@ export function createFxManager(worldContainer, overlayContainer) {
     triggerHaptic('hurt');
   }
 
+  function triggerKegBlast(x, y) {
+    hitStopTimer = Math.max(hitStopTimer, 0.035);
+    shakeIntensity = Math.max(shakeIntensity, 7);
+    shakeTimer = Math.max(shakeTimer, 0.22);
+    ringActive = true;
+    ringX = x;
+    ringY = y;
+    ringTimer = 0;
+    ringColor = COLORS.tier3;
+    vectorRing.visible = true;
+    triggerHaptic('heavy');
+  }
+
+  function triggerShortHitStop(dur = 0.04) {
+    hitStopTimer = Math.max(hitStopTimer, dur);
+  }
+
   function triggerPlayerShatter(x, y) {
     spawnShatterShards(x, y, 0, -1, [COLORS.playerArmor, COLORS.coreAccent, COLORS.armorTrim], 14);
     crimsonFlash.visible = true;
@@ -430,6 +447,8 @@ export function createFxManager(worldContainer, overlayContainer) {
     triggerParryImpact,
     triggerEnemyKill,
     triggerPlayerHurt,
+    triggerKegBlast,
+    triggerShortHitStop,
     triggerPlayerShatter,
     triggerBossParry,
     triggerBossGuardBreak,

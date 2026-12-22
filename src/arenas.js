@@ -185,6 +185,165 @@ export function isPointBlockedByObstacles(x, y, layoutKey, pad = 28) {
   return false;
 }
 
+export const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+
+export const ACT1_ROOMS = [
+  {
+    room: 1,
+    roman: 'I',
+    beat: 1,
+    title: 'FIRST BLOOD',
+    subtitle: 'R01 // FIRST BLOOD',
+    layout: 'open',
+    waves: [
+      [{ type: 'DART', count: 4 }],
+    ],
+  },
+  {
+    room: 2,
+    roman: 'II',
+    beat: 1,
+    title: 'IRON WALL',
+    subtitle: 'R02 // IRON WALL',
+    layout: 'open',
+    waves: [
+      [{ type: 'DART', count: 3 }, { type: 'AEGIS', count: 2 }],
+    ],
+  },
+  {
+    room: 3,
+    roman: 'III',
+    beat: 1,
+    title: 'SIGHTLINE',
+    subtitle: 'R03 // SIGHTLINE',
+    layout: 'open',
+    waves: [
+      [{ type: 'DART', count: 3 }, { type: 'LANCE', count: 2 }],
+    ],
+  },
+  {
+    room: 4,
+    roman: 'IV',
+    beat: 2,
+    title: 'CROSSFIRE',
+    subtitle: 'R04 // CROSSFIRE',
+    layout: 'open',
+    gates: [{ id: 'gate_4', ax: 226, ay: 470, bx: 314, by: 470 }],
+    prisms: [
+      { id: 'prism_4a', cx: 145, cy: 360, r: 15 },
+      { id: 'prism_4b', cx: 395, cy: 360, r: 15 },
+    ],
+    waves: [
+      [{ type: 'LANCE', count: 2 }, { type: 'DART', count: 3 }, { type: 'AEGIS', count: 1 }],
+    ],
+  },
+  {
+    room: 5,
+    roman: 'V',
+    beat: 2,
+    title: 'SHATTERPOINT',
+    subtitle: 'R05 // SHATTERPOINT',
+    layout: 'side_deflectors',
+    pillars: [
+      { id: 'fp_5a', cx: 185, cy: 560, r: 24 },
+      { id: 'fp_5b', cx: 355, cy: 560, r: 24 },
+    ],
+    kegs: [
+      { id: 'keg_5a', cx: 270, cy: 480, r: 16 },
+    ],
+    waves: [
+      [{ type: 'AEGIS', count: 1 }, { type: 'RONIN', count: 1 }, { type: 'DART', count: 2 }],
+      [{ type: 'VEX', count: 1 }, { type: 'DART', count: 3 }],
+    ],
+  },
+  {
+    room: 6,
+    roman: 'VI',
+    beat: 2,
+    title: 'RICOCHET',
+    subtitle: 'R06 // RICOCHET',
+    layout: 'twin_pillars',
+    gates: [{ id: 'gate_6', ax: 226, ay: 420, bx: 314, by: 420 }],
+    prisms: [
+      { id: 'prism_6a', cx: 270, cy: 525, r: 15 },
+    ],
+    waves: [
+      [{ type: 'VEX', count: 2 }, { type: 'AEGIS', count: 2 }, { type: 'DART', count: 2 }],
+    ],
+  },
+  {
+    room: 7,
+    roman: 'VII',
+    beat: 3,
+    title: 'PINPOINT',
+    subtitle: 'R07 // PINPOINT',
+    layout: 'upper_split',
+    gates: [{ id: 'gate_7', ax: 226, ay: 450, bx: 314, by: 450 }],
+    waves: [
+      [{ type: 'LANCE', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 2 }],
+      [{ type: 'DART', count: 4 }, { type: 'AEGIS', count: 1 }],
+    ],
+  },
+  {
+    room: 8,
+    roman: 'VIII',
+    beat: 3,
+    title: 'KILLBOX',
+    subtitle: 'R08 // KILLBOX',
+    layout: 'side_deflectors',
+    pillars: [
+      { id: 'fp_8a', cx: 175, cy: 540, r: 24 },
+      { id: 'fp_8b', cx: 365, cy: 540, r: 24 },
+    ],
+    kegs: [
+      { id: 'keg_8a', cx: 155, cy: 360, r: 16 },
+      { id: 'keg_8b', cx: 385, cy: 360, r: 16 },
+    ],
+    prisms: [
+      { id: 'prism_8a', cx: 270, cy: 480, r: 15 },
+    ],
+    apexGuaranteed: 1,
+    waves: [
+      [{ type: 'VEX', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'AEGIS', count: 1 }],
+      [{ type: 'LANCE', count: 2 }, { type: 'DART', count: 4 }],
+    ],
+  },
+  {
+    room: 9,
+    roman: 'IX',
+    beat: 3,
+    title: 'ANTECHAMBER',
+    subtitle: 'R09 // ANTECHAMBER',
+    layout: 'twin_pillars',
+    pillars: [
+      { id: 'fp_9a', cx: 175, cy: 590, r: 24 },
+      { id: 'fp_9b', cx: 365, cy: 590, r: 24 },
+    ],
+    kegs: [
+      { id: 'keg_9a', cx: 270, cy: 490, r: 16 },
+    ],
+    waves: [
+      [{ type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 1 }],
+      [{ type: 'DART', count: 5 }, { type: 'AEGIS', count: 2 }, { type: 'VEX', count: 1 }],
+    ],
+  },
+  {
+    room: 10,
+    roman: 'X',
+    beat: 3,
+    isBoss: true,
+    title: 'THE ARBITER',
+    subtitle: 'R10 // THE ARBITER',
+    layout: 'arbiter_sanctum',
+    waves: [],
+  },
+];
+
+export function getRoomDef(roomIdx, loopCount = 1) {
+  const list = loopCount === 1 ? ACT1_ROOMS : ROOMS;
+  return list[roomIdx] || list[0];
+}
+
 export const ROOMS = [
   {
     room: 1,
@@ -232,8 +391,11 @@ export const ROOMS = [
       { id: 'fp_5a', cx: 185, cy: 560, r: 24 },
       { id: 'fp_5b', cx: 355, cy: 560, r: 24 },
     ],
+    kegs: [
+      { id: 'keg_5a', cx: 270, cy: 480, r: 16 },
+    ],
     waves: [
-      [{ type: 'AEGIS', count: 2 }, { type: 'VEX', count: 2 }],
+      [{ type: 'AEGIS', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 1 }],
       [{ type: 'DART', count: 4 }, { type: 'LANCE', count: 2 }],
     ],
   },
@@ -243,6 +405,9 @@ export const ROOMS = [
     subtitle: 'ROOM 06 // OVERCHARGE GATE',
     layout: 'twin_pillars',
     gates: [{ id: 'gate_6', ax: 226, ay: 420, bx: 314, by: 420 }],
+    prisms: [
+      { id: 'prism_6a', cx: 270, cy: 525, r: 15 },
+    ],
     waves: [
       [{ type: 'DART', count: 3 }, { type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'VEX', count: 1 }],
     ],
@@ -267,8 +432,12 @@ export const ROOMS = [
     subtitle: 'ROOM 08 // OVERCHARGE GATE',
     layout: 'side_deflectors',
     gates: [{ id: 'gate_8', ax: 226, ay: 370, bx: 314, by: 370 }],
+    kegs: [
+      { id: 'keg_8a', cx: 155, cy: 490, r: 16 },
+      { id: 'keg_8b', cx: 385, cy: 490, r: 16 },
+    ],
     waves: [
-      [{ type: 'VEX', count: 3 }, { type: 'DART', count: 3 }],
+      [{ type: 'VEX', count: 3 }, { type: 'RONIN', count: 1 }, { type: 'DART', count: 2 }],
       [{ type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'DART', count: 2 }],
     ],
   },

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#08090C" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>ONE-SHOT CROWN // v1.5.0</title>
+  <title>ONE-SHOT CROWN // v1.7.0</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E1015'/%3E%3Cpolygon points='4,24 6,10 12,16 16,6 20,16 26,10 28,24' fill='%23F5B841'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -30,7 +30,7 @@
     <aside class="sidebar sidebar-left" aria-label="Game Status">
       <div class="panel-header">
         <div class="brand-tag">ISSUE 01 // ZINE EDITION <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
-        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.5.0</span></h1>
+        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.7.0</span></h1>
       </div>
 
       <div class="panel-section">
@@ -48,6 +48,10 @@
         <div class="metric-row">
           <span class="metric-key">MULTIPLIER</span>
           <span id="desktop-mult" class="metric-val chain-val">1.00x</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-key">STYLE RANK</span>
+          <span id="desktop-style-badge" class="hud-style-badge rank-C">C</span>
         </div>
         <div id="desktop-hearts" class="hearts-row" aria-label="Player Hearts">
           <span class="heart-diamond full"></span>
@@ -97,7 +101,7 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">ARENA 540×960 // v1.5.0</div>
+        <div class="arena-spec">ARENA 540×960 // v1.7.0</div>
       </div>
     </aside>
 
@@ -114,6 +118,10 @@
             </div>
             <span id="mobile-tier-badge" class="tier-badge tier-1">T1</span>
             <span id="mobile-score" class="mobile-val score-val">0</span>
+            <span id="hud-style-badge" class="hud-style-badge rank-C" aria-label="Style Rank">
+              <span id="hud-style-rank">C</span>
+              <span class="hud-style-track"><span id="hud-style-fill" class="hud-style-fill"></span></span>
+            </span>
           </div>
           <div class="mobile-hud-center">
             <span id="mobile-daily-badge" class="daily-badge hidden">D</span>
@@ -172,6 +180,7 @@
           <div id="room-banner-title" class="banner-title">FIRST BLOOD</div>
           <div id="room-banner-pacing" class="banner-pacing">NEXT DRAFT: R02</div>
         </div>
+        <div id="room-title-banner" class="room-title-banner" aria-live="polite"></div>
 
         <!-- Live Brutalist Title Screen -->
         <div id="title-overlay" class="title-overlay" role="dialog" aria-label="Title Screen">
@@ -181,7 +190,7 @@
               <rect x="8" y="39" width="48" height="3" fill="#F4F4F0"/>
             </svg>
           </div>
-          <div class="title-version">ISSUE 01 // v1.5.0</div>
+          <div class="title-version">ISSUE 01 // v1.7.0</div>
           <h2 class="title-logo">ONE-SHOT<br/>CROWN</h2>
 
           <!-- Crown Selector Strip -->
@@ -340,6 +349,7 @@
               <div class="stat-row"><span>ROOM REACHED</span><strong><span id="go-room">01</span> <span id="go-nb-room" class="new-best hidden">NEW BEST</span></strong></div>
               <div class="stat-row"><span>BEST PARRY CHAIN</span><strong><span id="go-chain">x0</span> <span id="go-nb-chain" class="new-best hidden">NEW BEST</span></strong></div>
               <div class="stat-row"><span>TOTAL KILLS</span><strong id="go-kills">00</strong></div>
+              <div class="stat-row"><span>PEAK STYLE</span><strong id="gameover-peak-style">C</strong></div>
             </div>
             <div class="pause-actions">
               <button id="retry-btn" class="overlay-btn" type="button">RETRY RUN [R / SPACE]</button>
@@ -358,6 +368,7 @@
               <div class="stat-row"><span>CLEAR TIME</span><strong><span id="vic-time">0.0s</span> <span id="vic-nb-time" class="new-best hidden">NEW BEST</span></strong></div>
               <div class="stat-row"><span>BEST PARRY CHAIN</span><strong><span id="vic-chain">x0</span> <span id="vic-nb-chain" class="new-best hidden">NEW BEST</span></strong></div>
               <div class="stat-row"><span>TOTAL KILLS</span><strong id="vic-kills">00</strong></div>
+              <div class="stat-row"><span>PEAK STYLE</span><strong id="victory-peak-style">C</strong></div>
             </div>
             <div class="pause-actions">
               <button id="overdrive-btn" class="overlay-btn gold-btn" type="button">ENTER OVERDRIVE (LOOP 2)</button>
@@ -370,7 +381,7 @@
         <!-- Backtick (`) Debug Console Overlay -->
         <div id="debug-console" class="debug-console hidden" role="dialog" aria-label="Debug Console">
           <div class="debug-header">
-            <span>CROWN TERMINAL // v1.5.0</span>
+            <span>CROWN TERMINAL // v1.7.0</span>
             <span class="debug-hint">TAB AUTOCOMPLETE · ESC CLOSE</span>
           </div>
           <div id="debug-log" class="debug-log"></div>
@@ -436,7 +447,7 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">MIDNIGHT ZINE // v1.5.0</div>
+        <div class="arena-spec">MIDNIGHT ZINE // v1.7.0</div>
       </div>
     </aside>
   </div>

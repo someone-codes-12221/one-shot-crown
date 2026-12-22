@@ -5,6 +5,16 @@ export const WALL_INSET = 22;
 export const CORNER_CHAMFER = 44;
 
 export const DRAFT_ROOMS = [2, 5, 8];
+export const ACT1_DRAFT_ROOMS = [2, 4, 6, 8];
+export const ACT1_GREED_ROOMS = [3, 5, 7];
+
+export function getDraftRoomsForLoop(loopCount = 1) {
+  return loopCount === 1 ? ACT1_DRAFT_ROOMS : DRAFT_ROOMS;
+}
+
+export function getGreedRoomsForLoop(loopCount = 1) {
+  return loopCount === 1 ? ACT1_GREED_ROOMS : [3, 6];
+}
 
 export const COLORS = {
   backdrop: 0x08090C,

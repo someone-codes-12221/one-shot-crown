@@ -31,6 +31,14 @@ export const DOSSIER_ENTRIES = {
     counterplay: 'Watch the dark ink tether charge; tap Parry on its snap-return for an instant Tier spike.',
     iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><circle cx="18" cy="18" r="15" stroke="#FF5A36" stroke-width="1.2" stroke-dasharray="4 3"/><rect x="9" y="9" width="18" height="18" fill="#252B3B" stroke="#C8D0E0" stroke-width="1.6"/><polygon points="18,12 24,18 18,24 12,18" stroke="#FF5A36" stroke-width="1.8"/></svg>',
   },
+  ronin: {
+    id: 'ronin',
+    name: 'RONIN',
+    tag: 'ARCHETYPE // 05',
+    color: '#E63946',
+    counterplay: 'Bats straight Tier 1 shots back at you—Parry the return to break its guard, or kill it with Bank Shots, Tier 2/3, or Keg blasts.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,6 28,26 18,22 8,26" fill="#161923" stroke="#F4F4F0" stroke-width="1.8"/><line x1="25" y1="8" x2="29" y2="26" stroke="#E63946" stroke-width="2.4"/></svg>',
+  },
   apex: {
     id: 'apex',
     name: 'GILDED APEX',
@@ -49,7 +57,7 @@ export const DOSSIER_ENTRIES = {
   },
 };
 
-export const DOSSIER_ORDER = ['dart', 'aegis', 'lance', 'vex', 'apex', 'arbiter'];
+export const DOSSIER_ORDER = ['dart', 'aegis', 'lance', 'vex', 'ronin', 'apex', 'arbiter'];
 
 export function createDefaultDossier() {
   const out = {};
@@ -82,6 +90,7 @@ export function mapFatalLabelToDossierKey(label = '') {
   if (up.includes('LANCE')) return 'lance';
   if (up.includes('VEX')) return 'vex';
   if (up.includes('AEGIS')) return 'aegis';
+  if (up.includes('RONIN')) return 'ronin';
   if (up.includes('DART')) return 'dart';
   return null;
 }

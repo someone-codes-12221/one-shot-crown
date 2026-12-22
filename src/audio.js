@@ -582,6 +582,41 @@ export function createAudioEngine() {
     } catch { /* guard */ }
   }
 
+  function playStyleUp(rank = 'B') {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      const pitchMap = { B: 660, A: 880, S: 1174.66, CROWN: 1567.98 };
+      const freq = pitchMap[rank] || 660;
+      safeTrigger(parryClang, freq, '32n', now);
+      if (rank === 'S' || rank === 'CROWN') {
+        safeTrigger(clearSynth, rank === 'CROWN' ? ['E5', 'B5'] : ['D5', 'A5'], '16n', now + 0.02);
+      }
+    } catch { /* guard */ }
+  }
+
+  function playKegBlast() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(hurtSub, 'C1', '4n', now);
+      safeTrigger(parrySub, 'G0', '8n', now);
+      safeTrigger(hurtNoise, null, '8n', now);
+    } catch { /* guard */ }
+  }
+
+  function playRoninDeflect() {
+    if (muted || !unlocked) return;
+    try {
+      initSynths();
+      const now = Tone.now();
+      safeTrigger(parryClang, 1120, '16n', now);
+      safeTrigger(shieldClang, 680, '32n', now + 0.015);
+    } catch { /* guard */ }
+  }
+
   function setMuted(nextMuted) {
     muted = !!nextMuted;
     try {
@@ -656,6 +691,9 @@ export function createAudioEngine() {
     playBossBlinkVolley,
     playBossExecuteReady,
     playBossExecuteSlash,
+    playStyleUp,
+    playKegBlast,
+    playRoninDeflect,
     setMuted,
     toggleMute,
     isMuted,

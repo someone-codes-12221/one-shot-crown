@@ -446,6 +446,49 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
       }
     }
 
+    if (callbacks?.prisms && bullet.isPrimary && !bullet.hostileToPlayer) {
+      for (let p = 0; p < callbacks.prisms.length; p++) {
+        const prism = callbacks.prisms[p];
+        if (prism.cooldown > 0) continue;
+        const pHitR = (prism.r || 15) + r;
+        const pdx = bullet.x - prism.cx;
+        const pdy = bullet.y - prism.cy;
+        if (pdx * pdx + pdy * pdy <= pHitR * pHitR) {
+          prism.cooldown = 3.0;
+          callbacks.onPrismTrigger?.(prism, bullet);
+          break;
+        }
+      }
+    }
+
+    if (callbacks?.kegs) {
+      for (let k = 0; k < callbacks.kegs.length; k++) {
+        const keg = callbacks.kegs[k];
+        if (keg.detonated) continue;
+        const kHitR = (keg.r || 16) + r;
+        const kdx = bullet.x - keg.cx;
+        const kdy = bullet.y - keg.cy;
+        const kDistSq = kdx * kdx + kdy * kdy;
+        if (kDistSq <= kHitR * kHitR) {
+          if (bullet.tier >= 2 || (bullet.bouncesSinceParry || 0) >= 1) {
+            callbacks.onKegDetonate?.(keg);
+          } else {
+            if (!keg.armed) callbacks.onKegIgnite?.(keg);
+            const kDist = Math.sqrt(kDistSq) || 1;
+            const nx = kdx / kDist;
+            const ny = kdy / kDist;
+            bullet.x = keg.cx + nx * (kHitR + 2);
+            bullet.y = keg.cy + ny * (kHitR + 2);
+            const vn = bullet.vx * nx + bullet.vy * ny;
+            if (vn < 0) {
+              bullet.vx -= 2 * vn * nx;
+              bullet.vy -= 2 * vn * ny;
+            }
+          }
+        }
+      }
+    }
+
     for (let i = 0; i < allSegments.length; i++) {
       const seg = allSegments[i];
       const hit = closestPointOnSegment(bullet.x, bullet.y, seg);
@@ -535,7 +578,7 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
             );
             const frontArc = (70 * Math.PI) / 180;
 
-            if (diff <= frontArc && bullet.tier === 1 && bullet.crownId !== 'heavy') {
+            if (diff <= frontArc && bullet.tier === 1 && bullet.crownId !== 'heavy' && !e.shieldStripped) {
               bullet.x = e.x + nx * (hitR + 2);
               bullet.y = e.y + ny * (hitR + 2);
               const vn = bullet.vx * nx + bullet.vy * ny;
@@ -563,6 +606,30 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
                 bullet.vy -= 2 * vn * ny;
               }
             }
+            continue;
+          }
+
+          if (e.type === 'RONIN') {
+            const impactAngle = Math.atan2(ny, nx);
+            const diff = Math.abs(
+              Math.atan2(Math.sin(impactAngle - e.facing), Math.cos(impactAngle - e.facing))
+            );
+            const frontArc = (75 * Math.PI) / 180;
+            if (
+              diff <= frontArc &&
+              bullet.tier <= 1 &&
+              (bullet.bouncesSinceParry || 0) === 0 &&
+              !bullet.hostileToPlayer &&
+              (e.deflectCooldown || 0) <= 0
+            ) {
+              e.deflectCooldown = 0.35;
+              e.deflectFlash = 0.18;
+              e.hitCooldown = 0.12;
+              callbacks?.onRoninDeflect?.(e, bullet, r);
+              return steps;
+            }
+            e.hitCooldown = ENEMY_CONFIG.pierceHitCooldown;
+            callbacks?.onEnemyKill?.(e, false);
             continue;
           }
 
@@ -691,6 +758,91 @@ export function stepSecondaryProjectiles(mutationFx, dt, allSegments, enemies, c
         }
         mutationFx.phantoms.splice(i, 1);
         break;
+      }
+    }
+  }
+
+  // 1b. Split Prism Phantom Shards (isolated from main bullet, max 1 bounce, 1.4s life)
+  if (mutationFx.phantomShards) {
+    for (let i = mutationFx.phantomShards.length - 1; i >= 0; i--) {
+      const s = mutationFx.phantomShards[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        mutationFx.phantomShards.splice(i, 1);
+        continue;
+      }
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+
+      let expired = false;
+      for (let segIdx = 0; segIdx < allSegments.length; segIdx++) {
+        const seg = allSegments[segIdx];
+        if (!seg || !(seg.len > 1e-6)) continue;
+        const hit = closestPointOnSegment(s.x, s.y, seg);
+        if (hit.distSq < s.radius * s.radius) {
+          if (s.bouncesLeft > 0) {
+            s.bouncesLeft--;
+            const dist = Math.sqrt(hit.distSq);
+            s.x += seg.nx * (s.radius - dist + 0.5);
+            s.y += seg.ny * (s.radius - dist + 0.5);
+            const vn = s.vx * seg.nx + s.vy * seg.ny;
+            if (vn < 0) {
+              s.vx -= 2 * vn * seg.nx;
+              s.vy -= 2 * vn * seg.ny;
+            }
+          } else {
+            expired = true;
+            break;
+          }
+        }
+      }
+      if (expired) {
+        mutationFx.phantomShards.splice(i, 1);
+        continue;
+      }
+
+      if (callbacks?.kegs) {
+        let hitKeg = false;
+        for (let k = 0; k < callbacks.kegs.length; k++) {
+          const keg = callbacks.kegs[k];
+          if (keg.detonated) continue;
+          const kdx = s.x - keg.cx;
+          const kdy = s.y - keg.cy;
+          const kr = (keg.r || 16) + s.radius;
+          if (kdx * kdx + kdy * kdy <= kr * kr) {
+            callbacks.onKegDetonate?.(keg);
+            hitKeg = true;
+            break;
+          }
+        }
+        if (hitKeg) {
+          mutationFx.phantomShards.splice(i, 1);
+          continue;
+        }
+      }
+
+      if (boss?.active && boss.alive) {
+        const bHitR = boss.radius + s.radius;
+        const bdx = s.x - boss.x;
+        const bdy = s.y - boss.y;
+        if (bdx * bdx + bdy * bdy <= bHitR * bHitR) {
+          callbacks?.onBossPassiveChip?.('prism_shard', 0.45);
+          mutationFx.phantomShards.splice(i, 1);
+          continue;
+        }
+      }
+
+      for (let j = 0; j < enemies.length; j++) {
+        const e = enemies[j];
+        if (!e.alive || e.spawningTimer > 0) continue;
+        const dx = s.x - e.x;
+        const dy = s.y - e.y;
+        const hitR = e.radius + s.radius;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          callbacks?.onSecondaryKill?.(e, e.type === 'AEGIS');
+          mutationFx.phantomShards.splice(i, 1);
+          break;
+        }
       }
     }
   }

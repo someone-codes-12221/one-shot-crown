@@ -1,5 +1,5 @@
 import gsap from 'gsap';
-import { DRAFT_ROOMS, COLORS } from './config.js';
+import { getDraftRoomsForLoop, COLORS } from './config.js';
 import { CROWNS, CROWN_ORDER, getCrownDef } from './crowns.js';
 import { DECREES, DECREE_ORDER, computeRunScoreMultiplier } from './decrees.js';
 import { getReadySynergyForCard } from './synergies.js';
@@ -65,6 +65,12 @@ export function createDraftAndHudUI(callbacks = {}) {
   const desktopScoreEl = document.getElementById('desktop-score');
   const desktopMultEl = document.getElementById('desktop-mult');
   const mobileScoreEl = document.getElementById('mobile-score');
+  const hudStyleBadgeEl = document.getElementById('hud-style-badge');
+  const hudStyleRankEl = document.getElementById('hud-style-rank');
+  const hudStyleFillEl = document.getElementById('hud-style-fill');
+  const desktopStyleBadgeEl = document.getElementById('desktop-style-badge');
+  const gameoverPeakStyleEl = document.getElementById('gameover-peak-style');
+  const victoryPeakStyleEl = document.getElementById('victory-peak-style');
   const flawlessToastEl = document.getElementById('flawless-toast');
   const desktopDailyBadge = document.getElementById('desktop-daily-badge');
   const mobileDailyBadge = document.getElementById('mobile-daily-badge');
@@ -647,6 +653,38 @@ export function createDraftAndHudUI(callbacks = {}) {
     }
   }
 
+  let lastUiStyleRank = '';
+  function updateStyleHud(snap) {
+    if (!snap) return;
+    const rankCls = `hud-style-badge rank-${snap.rank}`;
+    if (hudStyleRankEl && hudStyleRankEl.textContent !== snap.rank) {
+      hudStyleRankEl.textContent = snap.rank;
+    }
+    if (hudStyleFillEl) {
+      const pct = Math.max(0, Math.min(100, Math.round((snap.progress01 || 0) * 100)));
+      hudStyleFillEl.style.width = `${pct}%`;
+    }
+    if (hudStyleBadgeEl) {
+      const rankedUp = snap.rank !== lastUiStyleRank && snap.rankedUp;
+      hudStyleBadgeEl.className = rankedUp ? `${rankCls} style-pop` : rankCls;
+      if (rankedUp) {
+        setTimeout(() => {
+          hudStyleBadgeEl?.classList.remove('style-pop');
+        }, 160);
+      }
+    }
+    if (desktopStyleBadgeEl) {
+      desktopStyleBadgeEl.textContent = snap.rank;
+      desktopStyleBadgeEl.className = rankCls;
+    }
+    lastUiStyleRank = snap.rank;
+  }
+
+  function setPeakStyle(peakRank = 'C') {
+    if (gameoverPeakStyleEl) gameoverPeakStyleEl.textContent = peakRank;
+    if (victoryPeakStyleEl) victoryPeakStyleEl.textContent = peakRank;
+  }
+
   function showFlawlessToast(bonus) {
     if (!flawlessToastEl) return;
     flawlessToastEl.textContent = `FLAWLESS +${bonus}`;
@@ -748,7 +786,7 @@ export function createDraftAndHudUI(callbacks = {}) {
       const readySyn = getReadySynergyForCard(card.id, ownedIds);
       const partnerName = readySyn ? (MUTATION_BY_ID[readySyn.partnerId]?.name || readySyn.partnerId) : '';
       const synTagHtml = readySyn
-        ? `<div class="synergy-ready-tag">&#9889; SYNERGY: ${readySyn.synergy.name}</div><div class="synergy-partner-sub">+ ${partnerName}</div>`
+        ? `<div class="synergy-ready-tag">&#9889; SYNERGY READY // ${readySyn.synergy.name}</div><div class="synergy-partner-sub">+ ${partnerName}</div>`
         : '';
 
       const btn = document.createElement('button');
@@ -818,7 +856,9 @@ export function createDraftAndHudUI(callbacks = {}) {
 
     const titles = {
       2: 'INITIATION DRAFT',
+      4: 'FORGE DRAFT',
       5: 'ELITE VAULT DRAFT',
+      6: 'SYNERGY VAULT',
       8: 'SANCTUM DRAFT',
     };
     if (draftSubtitle) draftSubtitle.textContent = `ROOM ${String(roomNum).padStart(2, '0')} CLEARED`;
@@ -834,6 +874,7 @@ export function createDraftAndHudUI(callbacks = {}) {
   }
 
   function updatePacingHud(roomNum, loopCount = 1) {
+    const draftRooms = getDraftRoomsForLoop(loopCount);
     let text = '';
     let mobileText = '';
     let cls = '';
@@ -842,8 +883,8 @@ export function createDraftAndHudUI(callbacks = {}) {
       text = loopCount > 1 ? `L${loopCount} BOSS // R${loopCount * 10}` : 'BOSS // ROOM 10';
       mobileText = 'BOSS';
       cls = 'is-boss';
-    } else if (DRAFT_ROOMS.includes(roomNum)) {
-      text = roomNum === 5 ? 'ELITE // RARE DRAFT' : 'DRAFT REWARD';
+    } else if (draftRooms.includes(roomNum)) {
+      text = roomNum === 6 && loopCount === 1 ? 'SYNERGY // DRAFT' : (roomNum === 5 ? 'ELITE // RARE DRAFT' : 'DRAFT REWARD');
       mobileText = 'DRAFT';
       cls = 'is-draft';
     } else if (roomNum === 9) {
@@ -851,7 +892,7 @@ export function createDraftAndHudUI(callbacks = {}) {
       mobileText = 'B:R10';
       cls = 'is-boss';
     } else {
-      const nextDraft = DRAFT_ROOMS.find((d) => d > roomNum) || 8;
+      const nextDraft = draftRooms.find((d) => d > roomNum) || 8;
       const pad = String(nextDraft).padStart(2, '0');
       text = `NEXT DRAFT: R${pad}`;
       mobileText = `D:R${pad}`;
@@ -1039,6 +1080,8 @@ export function createDraftAndHudUI(callbacks = {}) {
     syncRecords,
     setDailyModeBadge,
     updateScoreHud,
+    updateStyleHud,
+    setPeakStyle,
     updateRerollsHud,
     showFlawlessToast,
     showBannerToast,

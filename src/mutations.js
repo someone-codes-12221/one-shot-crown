@@ -622,7 +622,7 @@ export function createMutationManager(hookBus) {
     return 'ACTV';
   }
 
-  function rollDraftCards(roomNum, rngNext = Math.random, maxCards = 3, excludeIds = []) {
+  function rollDraftCards(roomNum, rngNext = Math.random, maxCards = 3, excludeIds = [], loopCount = 1) {
     const allUnowned = MUTATIONS.filter((m) => !hasMutation(m.id));
     if (allUnowned.length === 0) {
       return OVERDRIVE_BOOSTS.slice(0, maxCards);
@@ -633,8 +633,21 @@ export function createMutationManager(hookBus) {
     const available = (nonExcluded.length >= maxCards ? nonExcluded : allUnowned).slice();
     const picked = [];
 
+    // Act I deterministic Synergy-partner bias (65% on R4, 85% on R6 & R8)
+    const partnerBias = loopCount === 1
+      ? (roomNum === 4 ? 0.65 : (roomNum === 6 || roomNum === 8 ? 0.85 : 0))
+      : 0;
+    if (partnerBias > 0 && ownedIds.length > 0 && picked.length < maxCards) {
+      const partnerPool = available.filter((m) => !!getReadySynergyForCard(m.id, ownedIds));
+      if (partnerPool.length > 0 && rngNext() < partnerBias) {
+        const chosenPartner = partnerPool[Math.floor(rngNext() * partnerPool.length)];
+        picked.push(chosenPartner);
+        available.splice(available.indexOf(chosenPartner), 1);
+      }
+    }
+
     // Room 5 (Elite): guarantee at least 1 RARE if available
-    if (roomNum === 5) {
+    if (roomNum === 5 && picked.length < maxCards) {
       const rares = available.filter((m) => m.rarity === 'RARE');
       if (rares.length > 0) {
         const chosen = rares[Math.floor(rngNext() * rares.length)];
