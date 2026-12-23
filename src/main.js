@@ -14,13 +14,13 @@ import {
   SLOWMO_CONFIG,
   BOSS_CONFIG,
 } from './config.js';
-import { ROOMS, getRoomDef, ROMAN_NUMERALS } from './arenas.js?v=2.6.0';
+import { ROOMS, getRoomDef, ROMAN_NUMERALS } from './arenas.js?v=2.7.3';
 import {
   ENEMY_TYPES,
   findFairSpawnPosition,
   createEnemyInstance,
   updateEnemyAI,
-} from './enemies.js?v=2.6.0';
+} from './enemies.js?v=2.7.3';
 import {
   buildArenaContainer,
   createPlayerRig,
@@ -37,12 +37,13 @@ import {
   createInkShardsLayer,
   createRoomDoorsLayer,
   createBlackMarketLayer,
-} from './sprites.js?v=2.6.0';
-import { createBossRig } from './bossVisuals.js?v=2.6.0';
-import { createArbiterBoss } from './boss.js?v=2.6.0';
+} from './sprites.js?v=2.7.3';
+import { createBossRig } from './bossVisuals.js?v=2.7.3';
+import { createArbiterBoss } from './boss.js?v=2.7.3';
 import { createInputController } from './input.js';
 import {
   resolveCircleArenaSegments,
+  resolveCircleVoidZones,
   separateEnemies,
   stepBulletPhysics,
   stepSecondaryProjectiles,
@@ -64,25 +65,25 @@ import {
   checkBossInkWaveHit,
   checkBossChalkLineHit,
   checkBossRiftTearHit,
-} from './physics.js?v=2.6.0';
+} from './physics.js?v=2.7.3';
 import { createPlayer, createBullet } from './entities.js';
 import { createFxManager } from './fx.js';
 import { createAudioEngine } from './audio.js';
 import { createMusicEngine } from './music.js';
 import { createHookBus } from './hooks.js';
-import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js?v=2.6.0';
-import { createDraftAndHudUI } from './ui.js?v=2.6.0';
+import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js?v=2.7.3';
+import { createDraftAndHudUI } from './ui.js?v=2.7.3';
 import { createDebugConsole } from './debugConsole.js';
 import { createRunRNG } from './rng.js';
 import { createRecordsManager } from './records.js';
 import { CROWNS, getCrownDef } from './crowns.js';
 import { DECREES, computeRunScoreMultiplier } from './decrees.js';
-import { SYNERGIES, SYNERGY_ORDER, getActiveSynergies, checkNewSynergies } from './synergies.js?v=2.6.0';
-import { getOwnedFamiliesSet } from './families.js?v=2.6.0';
+import { SYNERGIES, SYNERGY_ORDER, getActiveSynergies, checkNewSynergies } from './synergies.js?v=2.7.3';
+import { getOwnedFamiliesSet } from './families.js?v=2.7.3';
 import { rollGreedDeals } from './greed.js';
 import { PALETTES, getPaletteDef } from './palettes.js';
-import { createAltarManager, computeCrownShardReward } from './altar.js?v=2.6.0';
-import { isBlackMarketRoom, rollNextDoors, rollBlackMarketOffers } from './doors.js?v=2.6.0';
+import { createAltarManager, computeCrownShardReward } from './altar.js?v=2.7.3';
+import { isBlackMarketRoom, rollNextDoors, rollBlackMarketOffers } from './doors.js?v=2.7.3';
 import {
   resetStyleRank,
   addStyle,
@@ -391,6 +392,9 @@ async function bootstrap() {
     let roomsWithoutShrine = 0;
     let ashRecoveryTimer = 0;
     let endingParryChain = 0;
+    const COLD_OPEN_KEY = 'osc_cold_open_done_v1';
+    let isColdOpen = false;
+    let coldOpenStep = 0;
     let roomShardsPicked = 0;
     let voltCagePts = [];
     let roomElapsedSec = 0;
@@ -445,6 +449,7 @@ async function bootstrap() {
       for (const bCtrl of getActiveBulletCtrls()) {
         bCtrl.state.hostileToPlayer = false;
         bCtrl.state.safeClear = true;
+        if (bCtrl.state.capturedBy) bCtrl.coolHostileToSafe();
       }
       for (const e of enemies) {
         e.beamActive = false;
@@ -460,9 +465,13 @@ async function bootstrap() {
     function addInkShards(amount) {
       const n = Math.max(0, Math.floor(Number(amount) || 0));
       if (n <= 0) return;
+      const prev = runInkShards;
       runInkShards += n;
       roomShardsPicked += n;
       ui.updateShardsHud(runInkShards);
+      if (prev < 0 && runInkShards >= 0) {
+        ui.showBannerToast('RED LEDGER // DEBT CLEARED');
+      }
       if (mutMgr.hasSynergy('shrapnel_pinata') && gameState === 'COMBAT') {
         for (let i = enemies.length - 1; i >= 0; i--) {
           const e = enemies[i];
@@ -902,7 +911,12 @@ async function bootstrap() {
 
       if (enemy.capturedBullet) {
         enemy.capturedBullet = false;
-        bullet.coolHostileToSafe();
+        const toPlayerA = Math.atan2(player.state.y - enemy.y, player.state.x - enemy.x);
+        for (const bCtrl of getActiveBulletCtrls()) {
+          if (bCtrl.state.capturedBy === enemy) {
+            bCtrl.coolHostileToSafe(toPlayerA);
+          }
+        }
       }
 
       const bLen = Math.hypot(bullet.state.vx, bullet.state.vy) || 1;
@@ -1014,6 +1028,16 @@ async function bootstrap() {
         }
       }
 
+      if (runInkShards < 0 && currentWaveIndex === 0) {
+        const bType = loopCount >= 2 ? 'RIFT_BLADE' : 'DART';
+        const bPos = findFairSpawnPosition(player.state.x, player.state.y, layoutKey, bType, enemies, rng.next);
+        const bRig = createEnemyRig(bType, enemyLayer, beamLayer);
+        const hunter = createEnemyInstance(bType, bPos.x, bPos.y, bRig, loopCount, activeDecrees, false);
+        hunter.speedScale *= 1.25;
+        enemies.push(hunter);
+        spawnedThisWave.push(hunter);
+      }
+
       let apexGuard = 0;
       while (roomApexPending > 0 && spawnedThisWave.length > 0 && ++apexGuard < 64) {
         const idx = Math.floor(rng.next() * spawnedThisWave.length);
@@ -1086,9 +1110,13 @@ async function bootstrap() {
     }
 
     function buyMarketOffer(offer) {
-      if (!offer || offer.bought || runInkShards < offer.cost) return;
+      if (!offer || offer.bought || runInkShards - offer.cost < -60) return;
+      const wentDebt = runInkShards < offer.cost;
       runInkShards -= offer.cost;
       ui.updateShardsHud(runInkShards);
+      if (wentDebt) {
+        ui.showBannerToast(`RED LEDGER // ${runInkShards}◆ DEBT`);
+      }
       blackMarket.markBought(offer.slot);
       sparks.spawnBurst(offer.x, offer.y, 0, -1, 16, offer.color, Math.PI * 2);
 
@@ -1626,6 +1654,37 @@ async function bootstrap() {
       }
     }
 
+    function startColdOpenRoom() {
+      isColdOpen = true;
+      coldOpenStep = 0;
+      roomHasSpawned = false;
+      run.roomClearPending = false;
+      run.roomClearSafe = false;
+      run.roomClearTimer = 0;
+      clearAllEnemies();
+      arena.clearFloorScars(app.renderer);
+      arena.setLayout('open');
+      arena.setProps([], [], [], [], []);
+      arena.setRoomRoman('0');
+      roomDoors.close();
+      bullet.recall();
+      bullet.resetRoomModifiers();
+      bullet2.recall();
+      bullet2.resetRoomModifiers();
+      player.reloadForRoom();
+      player.state.x = 270;
+      player.state.y = 740;
+      const dummyRig = createEnemyRig('DART', enemyLayer, beamLayer);
+      const dummy = createEnemyInstance('DART', 270, 260, dummyRig, 1, [], false);
+      dummy.isDummy = true;
+      dummy.spawningTimer = 0;
+      enemies.push(dummy);
+      music.setTrack('combat');
+      gameState = 'COMBAT';
+      inputCtrl.setDisabled(dbg.isOpen() || ui.isPauseOpen());
+      ui.showBannerToast('COLD OPEN // HOLD SPACE TO AIM & SHOOT');
+    }
+
     function startNewRun(isDaily = false) {
       rng.setMode(isDaily);
       recordsMgr.recordRunStart();
@@ -1729,9 +1788,14 @@ async function bootstrap() {
       music.setMuffled(false);
       music.setOverdrive(false);
 
+      isColdOpen = false;
+      coldOpenStep = 0;
       ui.hideTitle(() => {
         inputCtrl.setDisabled(dbg.isOpen());
-        startRoom(0);
+        let coldDone = false;
+        try { coldDone = localStorage.getItem(COLD_OPEN_KEY) === '1'; } catch {}
+        if (!isDaily && !coldDone) startColdOpenRoom();
+        else startRoom(0);
       });
     }
 
@@ -2624,6 +2688,10 @@ async function bootstrap() {
       print(`Style set to ${snap.rank} (${snap.meter}/650 · ${snap.mult.toFixed(2)}x)`, 'ok');
     });
 
+    dbg.registerCommand('coldopen', 'coldopen', 'Replay the 15-second Room 0 Cold Open', () => {
+      startColdOpenRoom();
+    });
+
     dbg.registerCommand('act1', 'act1 <1..10>', 'Jump to any authored Act I room (Loop 1)', (args, { print }) => {
       const r = parseInt(args[0], 10);
       if (!Number.isFinite(r) || r < 1 || r > 10) {
@@ -3497,6 +3565,7 @@ async function bootstrap() {
                   ? COLORS.hostileOrange
                   : TIER_CONFIG[b.tier].color;
                 arena.triggerWallFlash(wallX, wallY, seg, col);
+                arena.stampWallGouge(wallX, wallY, seg.nx, seg.ny, b.tier, app.renderer);
                 arena.kickWallSegment(seg, b.tier);
                 if (b.tier >= 2) audio.playWallRecoil(b.tier);
                 if (b.tier >= 3) fx.triggerHaptic('wallRecoil');
@@ -3685,7 +3754,8 @@ async function bootstrap() {
             continue;
           }
           const eAltar = altarMgr.getActiveBonuses(rng.isDaily());
-          updateEnemyAI(e, enemies, player.state, bullet.state, allSegments, enemyDt, elapsed, {
+          if (!e.isDummy) {
+            updateEnemyAI(e, enemies, player.state, bullet.state, allSegments, enemyDt, elapsed, {
             slits: arena.getActiveSlits(),
             beamDampenerSec: eAltar.beamDampenerSec || 0,
             crucibleWardSec: eAltar.crucibleWardSec || 0,
@@ -3720,13 +3790,66 @@ async function bootstrap() {
               }
             },
             onVexRelease: (_vex, angle, overrideSpeed) => {
-              bullet.releaseFromVex(angle, overrideSpeed);
+              let released = false;
+              for (const bCtrl of getActiveBulletCtrls()) {
+                if (bCtrl.state.capturedBy === _vex) {
+                  bCtrl.releaseFromVex(angle, overrideSpeed);
+                  released = true;
+                }
+              }
+              if (!released) bullet.releaseFromVex(angle, overrideSpeed);
               audio.playFire();
             },
           });
+          }
         }
 
         separateEnemies(enemies, allSegments);
+        const voidZones = arena.getActiveVoids();
+        if (voidZones.length > 0) {
+          if (player.state.dashTimer <= 0) {
+            resolveCircleVoidZones(player.state, voidZones);
+          }
+          for (const e of enemies) {
+            if (e && e.alive && !e.isDummy) resolveCircleVoidZones(e, voidZones);
+          }
+        }
+
+        if (isColdOpen) {
+          const dummyAlive = enemies.some((e) => e && e.alive);
+          if (coldOpenStep === 0 && !player.state.isLoaded) {
+            coldOpenStep = 1;
+            ui.showBannerToast('STEP 2 // TAP SPACE IN RING TO PARRY');
+          } else if (coldOpenStep === 1 && player.state.parryChain >= 1) {
+            coldOpenStep = 2;
+            ui.showBannerToast('STEP 3 // HIT THE DUMMY TARGET');
+          } else if (coldOpenStep <= 2 && !dummyAlive) {
+            coldOpenStep = 3;
+            roomDoors.open([{
+              slot: 'center',
+              x: 270,
+              y: 26,
+              w: 152,
+              h: 46,
+              id: 'mutation',
+              label: 'ENTER ROOM 01',
+              sub: 'DASH THROUGH TO BEGIN',
+              color: 0x38BDF8,
+              cssColor: '#38BDF8',
+            }]);
+            ui.showBannerToast('STEP 4 // CTRL / O TO DASH THROUGH DOOR');
+          }
+          if (coldOpenStep === 3) {
+            const entered = roomDoors.update(rawDt, elapsed, player.state.x, player.state.y);
+            if (entered) {
+              isColdOpen = false;
+              try { localStorage.setItem(COLD_OPEN_KEY, '1'); } catch {}
+              roomDoors.close();
+              startRoom(0);
+              return;
+            }
+          }
+        }
 
         for (const k of arena.getActiveKegs()) {
           if (k.detonated) continue;

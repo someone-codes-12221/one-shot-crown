@@ -1,6 +1,46 @@
-export const CURRENT_VERSION = 'v2.6.0';
+export const CURRENT_VERSION = 'v2.7.3';
 
 export const PATCH_NOTES = [
+  {
+    version: 'v2.7.3',
+    title: 'VEX BULLET CAPTURE & RELEASE FIX',
+    tag: 'FIX // VEX',
+    changes: [
+      'Fixed VEX leaving the bullet frozen on the floor (vx=0, vy=0, capturedBy still set) if killed while holding a bullet.',
+      'Fixed VEX release with Twin Crown (bullet2) and ensured released bullets clear VEX radius cleanly for reliable Parrying.',
+    ],
+  },
+  {
+    version: 'v2.7.2',
+    title: 'COLD OPEN DOOR, LIGHTNING HOOKS & DETONATOR MINES FIX',
+    tag: 'FIX // TRIGGERS',
+    changes: [
+      'Fixed Room 0 Cold Open exit door not triggering on entry (fixed roomDoors.update argument order).',
+      'Fixed VOLT lightning mutations & Thunderkeg/Midas Circuit synergies not firing (aliased spawnArcLightning -> spawnStaticBolt).',
+      'Fixed Detonator Rally not detonating primed ember mines on Parry (aliased phantomMines -> mines).',
+    ],
+  },
+  {
+    version: 'v2.7.1',
+    title: 'RED LEDGER DEBT, INDEX SCROLL FIX & COLD OPEN RIG FIX',
+    tag: 'FIX // MARKET',
+    changes: [
+      'Fixed Room 0 Cold Open dummy rig crash (createEnemyRig signature mismatch).',
+      'Fixed THE INDEX detail drawer clipping off-screen by constraining card height and scrolling the list & detail panes cleanly.',
+      'Added Black Market Debt (Red Ledger): buy Market pedestals into negative Ink Shard debt (down to -60◆) at the cost of +1 aggressive Bounty Rusher per room until debt is repaid.',
+    ],
+  },
+  {
+    version: 'v2.7.0',
+    title: 'ROOM 0 COLD OPEN & DISTINCT ARENA ARCHITECTURES',
+    tag: 'ARENAS // ONBOARDING',
+    changes: [
+      'Added 15-Second Playable Cold Open (Room 0): first-time players drop into a silent arena with 1 dummy target (shoot -> bounce -> parry -> dash through the door) without tutorial popups.',
+      'Added 4 Asymmetric Arena Footprints across Act I & II: Cross Vault, Choke Corridor, L-Bend, and Split Pillars.',
+      'Added Void Cutouts: negative-space floor chasms that bullets and orbs fly over, enemies path around, and only Phase Dash can cross.',
+      'Added persistent Wall Gouge scars stamped onto floorRT on every wall bounce alongside enemy ink splatters and Keg craters.',
+    ],
+  },
   {
     version: 'v2.6.0',
     title: '15 OVERHAULED SYNERGIES, PAIRWISE DUOS & THE INDEX',

@@ -486,7 +486,7 @@ body {
 .card-tags { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
 .draft-actions-row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .draft-index-btn { border-color: var(--ink-cyan) !important; color: var(--ink-cyan) !important; }
-.index-card { width: min(94%, 490px); max-height: 86vh; display: flex; flex-direction: column; padding: 14px; text-align: left; }
+.index-card { width: min(94%, 490px); max-height: 86vh; display: flex; flex-direction: column; padding: 14px; text-align: left; overflow: hidden; }
 .index-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .index-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
 .index-tab-btn { font-family: var(--font-stamp); font-size: 8px; font-weight: 700; padding: 6px 4px; background: var(--ink-void); color: var(--ink-muted); border: 2px solid #2A3042; cursor: pointer; text-align: center; }
@@ -497,7 +497,7 @@ body {
 .index-fam-btn.is-active { background: var(--fam-col, var(--ink-bone)); color: var(--ink-void); }
 .index-search { width: 100%; padding: 6px 8px; background: var(--ink-void); color: var(--ink-bone); border: 2px solid #2A3042; font-family: var(--font-mono); font-size: 11px; outline: none; }
 .index-search:focus { border-color: var(--ink-gold); }
-.index-body { flex: 1; min-height: 180px; max-height: 48vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.index-body { flex: 1 1 0; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
 .index-row-card { padding: 8px; background: var(--ink-void); border: 2px solid #262C3C; border-left: 4px solid var(--card-col, var(--ink-bone)); cursor: pointer; }
 .index-row-card.is-active { border-color: var(--ink-gold); }
 .index-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
@@ -507,7 +507,7 @@ body {
 .index-stamp.is-active { background: var(--ink-gold); color: var(--ink-void); border-color: var(--ink-gold); }
 .index-stamp.is-away { background: var(--ink-cyan); color: var(--ink-void); border-color: var(--ink-cyan); }
 .index-row-desc { font-size: 10px; line-height: 1.35; color: #C2C8D6; }
-.index-detail { margin-top: 8px; padding: 8px; background: var(--ink-plate); border: 2px solid var(--ink-gold); display: flex; flex-direction: column; gap: 4px; }
+.index-detail { margin-top: 8px; padding: 8px; background: var(--ink-plate); border: 2px solid var(--ink-gold); display: flex; flex-direction: column; gap: 4px; max-height: 28vh; overflow-y: auto; flex-shrink: 0; }
 .index-pairs-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .index-pair-pill { font-family: var(--font-stamp); font-size: 8px; font-weight: 700; padding: 3px 6px; background: var(--ink-void); color: var(--ink-gold); border: 1px solid var(--ink-gold); cursor: pointer; }
 .index-pip-bar { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }

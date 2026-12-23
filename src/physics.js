@@ -79,6 +79,37 @@ export function resolveCircleArenaSegments(entity, segments = WALL_SEGMENTS) {
   entity.y = Math.max(ARENA_BOUNDS.minY + r, Math.min(ARENA_BOUNDS.maxY - r, entity.y));
 }
 
+export function resolveCircleVoidZones(entity, voidZones = []) {
+  if (!entity || !voidZones || voidZones.length === 0) return;
+  const r = entity.radius || 16;
+  for (let i = 0; i < voidZones.length; i++) {
+    const v = voidZones[i];
+    const cx = Math.max(v.x, Math.min(v.x + v.w, entity.x));
+    const cy = Math.max(v.y, Math.min(v.y + v.h, entity.y));
+    let dx = entity.x - cx;
+    let dy = entity.y - cy;
+    let distSq = dx * dx + dy * dy;
+    if (distSq < r * r) {
+      if (distSq < 1e-6) {
+        const left = Math.abs(entity.x - v.x);
+        const right = Math.abs(v.x + v.w - entity.x);
+        const top = Math.abs(entity.y - v.y);
+        const bot = Math.abs(v.y + v.h - entity.y);
+        const m = Math.min(left, right, top, bot);
+        if (m === left) { entity.x = v.x - r; }
+        else if (m === right) { entity.x = v.x + v.w + r; }
+        else if (m === top) { entity.y = v.y - r; }
+        else { entity.y = v.y + v.h + r; }
+      } else {
+        const d = Math.sqrt(distSq);
+        const pen = r - d;
+        entity.x += (dx / d) * pen;
+        entity.y += (dy / d) * pen;
+      }
+    }
+  }
+}
+
 /**
  * 2-Pass Mass-Weighted Hard Pairwise Separation + Post-Separation Wall/Obstacle Re-Clamp
  */

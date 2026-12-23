@@ -287,6 +287,24 @@ export function buildArenaContainer(renderer = null) {
     stampToFloor(r);
   }
 
+  function stampWallGouge(x, y, nx, ny, tier = 1, r = null) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !stampGfx || stampGfx.destroyed) return;
+    stampGfx.clear();
+    const tx = -ny;
+    const ty = nx;
+    const depth = tier >= 3 ? 11 : (tier === 2 ? 8 : 5.5);
+    const width = tier >= 3 ? 9 : 6;
+    stampGfx
+      .poly([
+        x - tx * width, y - ty * width,
+        x - nx * depth, y - ny * depth,
+        x + tx * width, y + ty * width,
+      ])
+      .fill({ color: 0x030305, alpha: 0.45 })
+      .stroke({ width: 1.2, color: tier >= 2 ? COLORS.coreAccent : COLORS.playerArmor, alpha: 0.22 });
+    stampToFloor(r);
+  }
+
   function stampBossScar(x1, y1, x2, y2, isBreak = false, r = null) {
     if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2) || !stampGfx || stampGfx.destroyed) return;
     stampGfx.clear();
@@ -647,10 +665,24 @@ export function buildArenaContainer(renderer = null) {
     }
   }
 
+  let activeVoids = [];
+
   function setLayout(layoutKey) {
     const layout = getArenaLayout(layoutKey);
     activeSegments = layout.allSegments;
+    activeVoids = layout.voids || [];
     obstaclesGfx.clear();
+
+    for (const v of activeVoids) {
+      obstaclesGfx
+        .rect(v.x, v.y, v.w, v.h)
+        .fill({ color: 0x020204, alpha: 0.96 })
+        .stroke({ width: 2, color: COLORS.tier2, alpha: 0.55 });
+      obstaclesGfx
+        .moveTo(v.x + 6, v.y + 6).lineTo(v.x + v.w - 6, v.y + v.h - 6)
+        .moveTo(v.x + v.w - 6, v.y + 6).lineTo(v.x + 6, v.y + v.h - 6)
+        .stroke({ width: 1.2, color: COLORS.tier3, alpha: 0.22 });
+    }
 
     for (const poly of layout.polygons) {
       const flat = flattenPoints(poly);
@@ -709,6 +741,7 @@ export function buildArenaContainer(renderer = null) {
     triggerGateFlash,
     renderProps,
     getActiveSegments: () => activeSegments.concat(dynamicSegments),
+    getActiveVoids: () => activeVoids,
     getActiveGates: () => activeGates,
     getActivePillars: () => activePillars,
     getActiveKegs: () => activeKegs,
@@ -724,6 +757,7 @@ export function buildArenaContainer(renderer = null) {
     stampKillScar,
     stampBeamScar,
     stampCraterScar,
+    stampWallGouge,
     stampBossScar,
   };
 }
@@ -2765,6 +2799,7 @@ export function createMutationFxLayer(worldContainer) {
     mageOrbs,
     shards,
     mines,
+    phantomMines: mines,
     echoSlashes,
     novaRings,
     spawnTetherWire,
@@ -2779,6 +2814,7 @@ export function createMutationFxLayer(worldContainer) {
     renderCrownOrbitals,
     renderLockBracket,
     spawnStaticBolt,
+    spawnArcLightning: spawnStaticBolt,
     spawnShockRing,
     spawnBlinkAfterimages,
     showGravityWell,
@@ -3419,12 +3455,13 @@ export function createBlackMarketLayer(parentContainer) {
 
     let insideSlot = -1;
     for (const o of offers) {
+      const canDebt = inkShards - o.cost >= -60;
       const affordable = inkShards >= o.cost;
       const dist = Math.hypot(playerX - o.x, playerY - o.y);
       const isInside = !o.bought && dist <= o.r + 14;
-      if (isInside && affordable) insideSlot = o.slot;
+      if (isInside && canDebt) insideSlot = o.slot;
 
-      const col = o.bought ? 0x323746 : (affordable ? o.color : 0x555B6E);
+      const col = o.bought ? 0x323746 : (affordable ? o.color : (canDebt ? COLORS.tier3 : 0x555B6E));
       gfx
         .circle(o.x, o.y, o.r)
         .fill({ color: 0x0B0D12, alpha: 0.92 })

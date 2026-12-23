@@ -1,7 +1,7 @@
-# ONE-SHOT CROWN — Handoff (`v2.6.0`)
+# ONE-SHOT CROWN — Handoff (`v2.7.3`)
 
 ## Current State
-- **Version:** `v2.6.0 (15 Overhauled Synergies, Pairwise Duos & THE INDEX)`
+- **Version:** `v2.7.3 (VEX Bullet Capture & Release Fix)`
 - **Branch:** `main` (**manual-only deploy rule**: do NOT run `git push` or deploy unless explicitly authorized; **patch-notes rule**: every future version bump MUST prepend its changes to `src/changelog.js` and update `CURRENT_VERSION`).
 - **Verified:** Local `v2.0.0` — kept uncommitted/unpushed until user approves deploy. All 54 Debug Console commands preserved (`shards`, `crownshards`, `market`, `door`).
 

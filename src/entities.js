@@ -747,26 +747,36 @@ export function createBullet(rig, sparkPool) {
   }
 
   function releaseFromVex(angle, overrideSpeed = null) {
+    const safeAngle = Number.isFinite(angle) ? angle : Math.PI * 0.5;
     bullet.capturedBy = null;
     bullet.hostileToPlayer = true;
     bullet.hostileBounces = 0;
     bullet.speed = overrideSpeed ?? BULLET_CONFIG.hostileSpeed;
-    bullet.vx = Math.cos(angle) * bullet.speed;
-    bullet.vy = Math.sin(angle) * bullet.speed;
+    bullet.vx = Math.cos(safeAngle) * bullet.speed;
+    bullet.vy = Math.sin(safeAngle) * bullet.speed;
+    bullet.x = Math.max(ARENA_BOUNDS.minX + bullet.radius + 2, Math.min(ARENA_BOUNDS.maxX - bullet.radius - 2, bullet.x + Math.cos(safeAngle) * 14));
+    bullet.y = Math.max(ARENA_BOUNDS.minY + bullet.radius + 2, Math.min(ARENA_BOUNDS.maxY - bullet.radius - 2, bullet.y + Math.sin(safeAngle) * 14));
     bullet.trail = [{ x: bullet.x, y: bullet.y }, { x: bullet.x, y: bullet.y }];
     rig.setAppearance(bullet.tier, true);
     applyScale();
   }
 
-  function coolHostileToSafe() {
+  function coolHostileToSafe(fallbackAngle = Math.PI * 0.5) {
+    bullet.capturedBy = null;
     bullet.hostileToPlayer = false;
     bullet.hostileBounces = 0;
     bullet.volatileBounces = 0;
     bullet.tier = bullet.startTier || 1;
     bullet.speed = TIER_CONFIG[bullet.tier].speed * bullet.speedMult;
-    const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
-    bullet.vx = (bullet.vx / vLen) * bullet.speed;
-    bullet.vy = (bullet.vy / vLen) * bullet.speed;
+    const rawLen = Math.hypot(bullet.vx, bullet.vy);
+    if (rawLen < 1e-3) {
+      const a = Number.isFinite(fallbackAngle) ? fallbackAngle : Math.PI * 0.5;
+      bullet.vx = Math.cos(a) * bullet.speed;
+      bullet.vy = Math.sin(a) * bullet.speed;
+    } else {
+      bullet.vx = (bullet.vx / rawLen) * bullet.speed;
+      bullet.vy = (bullet.vy / rawLen) * bullet.speed;
+    }
     rig.setAppearance(bullet.tier, false);
     applyScale();
   }

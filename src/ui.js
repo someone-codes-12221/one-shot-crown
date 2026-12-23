@@ -2,9 +2,9 @@ import gsap from 'gsap';
 import { getDraftRoomsForLoop, COLORS } from './config.js';
 import { CROWNS, CROWN_ORDER, getCrownDef } from './crowns.js';
 import { DECREES, DECREE_ORDER, computeRunScoreMultiplier } from './decrees.js';
-import { getReadySynergyForCard, SYNERGIES, SYNERGY_ORDER, findDuoForFamilies } from './synergies.js?v=2.6.0';
-import { MUTATIONS, MUTATION_BY_ID, getMutationLevelBreakdown } from './mutations.js?v=2.6.0';
-import { FAMILIES, FAMILY_ORDER, getActiveResonances, getFamilyCounts } from './families.js?v=2.6.0';
+import { getReadySynergyForCard, SYNERGIES, SYNERGY_ORDER, findDuoForFamilies } from './synergies.js?v=2.7.3';
+import { MUTATIONS, MUTATION_BY_ID, getMutationLevelBreakdown } from './mutations.js?v=2.7.3';
+import { FAMILIES, FAMILY_ORDER, getActiveResonances, getFamilyCounts } from './families.js?v=2.7.3';
 import { PALETTES, PALETTE_ORDER, getPaletteDef, applyPaletteToDocument } from './palettes.js';
 import { DOSSIER_ENTRIES, DOSSIER_ORDER } from './dossier.js';
 import { CURRENT_VERSION, PATCH_NOTES } from './changelog.js';
@@ -642,9 +642,16 @@ export function createDraftAndHudUI(callbacks = {}) {
   });
 
   function updateShardsHud(count = 0) {
-    const safe = Math.max(0, Math.floor(Number(count) || 0));
-    if (desktopShardsEl) desktopShardsEl.textContent = `◆ ${safe}`;
-    if (mobileShardsEl) mobileShardsEl.textContent = `◆${safe}`;
+    const safe = Math.floor(Number(count) || 0);
+    const isDebt = safe < 0;
+    if (desktopShardsEl) {
+      desktopShardsEl.textContent = isDebt ? `-${Math.abs(safe)} ◆ DEBT` : `◆ ${safe}`;
+      desktopShardsEl.style.color = isDebt ? 'var(--ink-crimson)' : '';
+    }
+    if (mobileShardsEl) {
+      mobileShardsEl.textContent = isDebt ? `-${Math.abs(safe)}◆` : `◆${safe}`;
+      mobileShardsEl.style.color = isDebt ? 'var(--ink-crimson)' : '';
+    }
   }
 
   function updateGuardHud(count = 0) {

@@ -127,6 +127,40 @@ const RAW_LAYOUTS = {
       { x: 398, y: 503 },
     ]),
   ],
+
+  // Wide Cross footprint (4 corner blockouts)
+  cross_vault: [
+    ensureCCW([{ x: 22, y: 92 }, { x: 22, y: 245 }, { x: 145, y: 245 }, { x: 145, y: 92 }]),
+    ensureCCW([{ x: 395, y: 92 }, { x: 395, y: 245 }, { x: 518, y: 245 }, { x: 518, y: 92 }]),
+    ensureCCW([{ x: 22, y: 745 }, { x: 22, y: 936 }, { x: 145, y: 936 }, { x: 145, y: 745 }]),
+    ensureCCW([{ x: 395, y: 745 }, { x: 395, y: 936 }, { x: 518, y: 936 }, { x: 518, y: 745 }]),
+  ],
+
+  // Tight asymmetric S-choke corridor
+  choke_corridor: [
+    ensureCCW([{ x: 22, y: 345 }, { x: 22, y: 415 }, { x: 220, y: 415 }, { x: 240, y: 380 }, { x: 220, y: 345 }]),
+    ensureCCW([{ x: 300, y: 580 }, { x: 320, y: 615 }, { x: 518, y: 615 }, { x: 518, y: 545 }, { x: 320, y: 545 }]),
+  ],
+
+  // Offset L-bend bastions
+  l_bend: [
+    ensureCCW([{ x: 22, y: 220 }, { x: 22, y: 450 }, { x: 155, y: 450 }, { x: 155, y: 220 }]),
+    ensureCCW([{ x: 385, y: 530 }, { x: 385, y: 740 }, { x: 518, y: 740 }, { x: 518, y: 530 }]),
+  ],
+
+  // Cut-out center pillars splitting the fight into 3 lanes
+  split_pillars: [
+    ensureCCW([{ x: 148, y: 395 }, { x: 148, y: 565 }, { x: 192, y: 565 }, { x: 192, y: 395 }]),
+    ensureCCW([{ x: 348, y: 395 }, { x: 348, y: 565 }, { x: 392, y: 565 }, { x: 392, y: 395 }]),
+  ],
+};
+
+// Negative-space Void Cutouts: bullets & orbs fly over, enemies path around, Phase Dash crosses!
+const VOID_ZONES = {
+  cross_vault: [{ x: 228, y: 455, w: 84, h: 84 }],
+  split_pillars: [{ x: 238, y: 448, w: 64, h: 64 }],
+  l_bend: [{ x: 235, y: 445, w: 70, h: 70 }],
+  choke_corridor: [{ x: 232, y: 465, w: 76, h: 48 }],
 };
 
 export const ARENA_LAYOUTS = {};
@@ -141,6 +175,7 @@ for (const [key, polys] of Object.entries(RAW_LAYOUTS)) {
   ARENA_LAYOUTS[key] = {
     polygons: polys,
     segments,
+    voids: VOID_ZONES[key] || [],
     allSegments: WALL_SEGMENTS.concat(segments),
   };
 }
@@ -182,6 +217,12 @@ export function isPointBlockedByObstacles(x, y, layoutKey, pad = 28) {
     if (dx * dx + dy * dy < padSq) return true;
   }
 
+  for (const v of layout.voids || []) {
+    if (x >= v.x - pad && x <= v.x + v.w + pad && y >= v.y - pad && y <= v.y + v.h + pad) {
+      return true;
+    }
+  }
+
   return false;
 }
 
@@ -216,7 +257,7 @@ export const ACT1_ROOMS = [
     beat: 1,
     title: 'SIGHTLINE',
     subtitle: 'R03 // SIGHTLINE',
-    layout: 'open',
+    layout: 'choke_corridor',
     waves: [
       [{ type: 'DART', count: 3 }, { type: 'LANCE', count: 2 }],
     ],
@@ -227,7 +268,7 @@ export const ACT1_ROOMS = [
     beat: 2,
     title: 'CROSSFIRE',
     subtitle: 'R04 // CROSSFIRE',
-    layout: 'open',
+    layout: 'split_pillars',
     gates: [{ id: 'gate_4', ax: 226, ay: 470, bx: 314, by: 470 }],
     prisms: [
       { id: 'prism_4a', cx: 145, cy: 360, r: 15 },
@@ -262,7 +303,7 @@ export const ACT1_ROOMS = [
     beat: 2,
     title: 'RICOCHET',
     subtitle: 'R06 // RICOCHET',
-    layout: 'twin_pillars',
+    layout: 'l_bend',
     gates: [{ id: 'gate_6', ax: 226, ay: 420, bx: 314, by: 420 }],
     prisms: [
       { id: 'prism_6a', cx: 270, cy: 525, r: 15 },
@@ -277,7 +318,7 @@ export const ACT1_ROOMS = [
     beat: 3,
     title: 'PINPOINT',
     subtitle: 'R07 // PINPOINT',
-    layout: 'upper_split',
+    layout: 'cross_vault',
     gates: [{ id: 'gate_7', ax: 226, ay: 450, bx: 314, by: 450 }],
     waves: [
       [{ type: 'LANCE', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 2 }],
@@ -426,7 +467,7 @@ export const ACT2_ROOMS = [
     beat: 2,
     title: 'PRISM RIFT',
     subtitle: 'R16 // PRISM RIFT',
-    layout: 'twin_pillars',
+    layout: 'l_bend',
     slits: [
       { id: 's16_l', pairId: 's16_r', x: 22, y: 460, nx: 1, ny: 0, len: 88 },
       { id: 's16_r', pairId: 's16_l', x: 518, y: 460, nx: -1, ny: 0, len: 88 },
@@ -458,7 +499,7 @@ export const ACT2_ROOMS = [
     beat: 3,
     title: 'OBSIDIAN KILN',
     subtitle: 'R18 // OBSIDIAN KILN',
-    layout: 'side_deflectors',
+    layout: 'cross_vault',
     pillars: [
       { id: 'fp18_a', cx: 175, cy: 540, r: 24 },
       { id: 'fp18_b', cx: 365, cy: 540, r: 24 },
