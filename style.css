@@ -484,7 +484,37 @@ body {
 }
 .card-body { flex: 1; min-width: 0; }
 .card-tags { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
-.rarity-pill, .hook-pill {
+.draft-actions-row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.draft-index-btn { border-color: var(--ink-cyan) !important; color: var(--ink-cyan) !important; }
+.index-card { width: min(94%, 490px); max-height: 86vh; display: flex; flex-direction: column; padding: 14px; text-align: left; }
+.index-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.index-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px; }
+.index-tab-btn { font-family: var(--font-stamp); font-size: 8px; font-weight: 700; padding: 6px 4px; background: var(--ink-void); color: var(--ink-muted); border: 2px solid #2A3042; cursor: pointer; text-align: center; }
+.index-tab-btn.is-active { background: var(--ink-gold); color: var(--ink-void); border-color: var(--ink-bone); }
+.index-mut-controls { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.index-fam-filters { display: flex; flex-wrap: wrap; gap: 4px; }
+.index-fam-btn { font-family: var(--font-stamp); font-size: 8px; font-weight: 700; padding: 3px 6px; background: var(--ink-void); color: var(--fam-col, var(--ink-bone)); border: 1px solid var(--fam-col, #353D52); cursor: pointer; }
+.index-fam-btn.is-active { background: var(--fam-col, var(--ink-bone)); color: var(--ink-void); }
+.index-search { width: 100%; padding: 6px 8px; background: var(--ink-void); color: var(--ink-bone); border: 2px solid #2A3042; font-family: var(--font-mono); font-size: 11px; outline: none; }
+.index-search:focus { border-color: var(--ink-gold); }
+.index-body { flex: 1; min-height: 180px; max-height: 48vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.index-row-card { padding: 8px; background: var(--ink-void); border: 2px solid #262C3C; border-left: 4px solid var(--card-col, var(--ink-bone)); cursor: pointer; }
+.index-row-card.is-active { border-color: var(--ink-gold); }
+.index-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+.index-row-name { font-family: var(--font-display); font-size: 11px; letter-spacing: 0.05em; }
+.index-stamp { font-family: var(--font-stamp); font-size: 8px; font-weight: 700; padding: 1px 5px; border: 1px solid #353D52; color: var(--ink-muted); }
+.index-stamp.is-logged { color: var(--ink-bone); border-color: var(--ink-bone); }
+.index-stamp.is-active { background: var(--ink-gold); color: var(--ink-void); border-color: var(--ink-gold); }
+.index-stamp.is-away { background: var(--ink-cyan); color: var(--ink-void); border-color: var(--ink-cyan); }
+.index-row-desc { font-size: 10px; line-height: 1.35; color: #C2C8D6; }
+.index-detail { margin-top: 8px; padding: 8px; background: var(--ink-plate); border: 2px solid var(--ink-gold); display: flex; flex-direction: column; gap: 4px; }
+.index-pairs-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.index-pair-pill { font-family: var(--font-stamp); font-size: 8px; font-weight: 700; padding: 3px 6px; background: var(--ink-void); color: var(--ink-gold); border: 1px solid var(--ink-gold); cursor: pointer; }
+.index-pip-bar { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.index-pip { font-family: var(--font-stamp); font-size: 8px; font-weight: 700; padding: 3px 6px; border: 1px solid var(--fam-col, #353D52); color: var(--fam-col, var(--ink-bone)); background: var(--ink-void); }
+.index-pip.is-res { background: var(--fam-col, var(--ink-gold)); color: var(--ink-void); }
+
+.rarity-pill, .hook-pill, .family-pill {
   font-family: var(--font-stamp);
   font-size: 8px;
   font-weight: 700;
@@ -494,7 +524,9 @@ body {
 }
 .rarity-COMMON { color: var(--ink-bone); background: var(--ink-void); }
 .rarity-RARE { color: var(--ink-void); background: var(--ink-gold); border-color: var(--ink-gold); }
+.rarity-OVERPRINT { color: var(--ink-void); background: var(--ink-cyan); border-color: var(--ink-cyan); }
 .rarity-CURSED { color: var(--ink-bone); background: var(--ink-crimson); border-color: var(--ink-crimson); }
+.family-pill { color: var(--fam-color, var(--ink-bone)); border-color: var(--fam-color, var(--ink-bone)); background: var(--ink-void); }
 .hook-pill { color: var(--ink-muted); border-color: #353D52; background: var(--ink-void); }
 .card-name { font-family: var(--font-display); font-size: 14px; letter-spacing: 0.06em; margin-bottom: 4px; }
 .card-desc { font-size: 10px; line-height: 1.4; color: #C2C8D6; }
@@ -1216,24 +1248,98 @@ body {
   color: var(--ink-void);
   background: var(--ink-gold);
 }
-.altar-card {
-  max-width: 440px;
-  width: 92%;
-  max-height: 86dvh;
+.altar-monolith-shell {
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  background: #08090C;
+  border: 2px solid var(--ink-bone);
+  border-radius: 0;
 }
-.altar-top-bar {
+.altar-drafting-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
-  background: var(--ink-plate);
-  border: 2px solid var(--border-ink);
+  padding: 7px 10px;
+  background: #0E1015;
+  border-bottom: 2px solid var(--border-ink);
   font-family: var(--font-stamp);
+  font-size: 9px;
+  flex-shrink: 0;
+}
+.altar-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.altar-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 220px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+.altar-canvas-wrap:active {
+  cursor: grabbing;
+}
+#altar-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.altar-chisel-tray {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #0E1015;
+  border-top: 2px solid var(--ink-bone);
+  border-radius: 0;
+  flex-shrink: 0;
+}
+.chisel-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  min-width: 0;
+}
+.chisel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chisel-tag {
+  font-family: var(--font-stamp);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: var(--ink-gold);
+}
+.chisel-rank {
+  font-family: var(--font-stamp);
+  font-size: 8px;
+  padding: 1px 5px;
+  background: #08090C;
+  border: 1px solid var(--border-ink);
+  color: var(--ink-bone);
+}
+.chisel-name {
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--ink-bone);
+}
+.chisel-desc {
   font-size: 10px;
+  color: var(--ink-muted);
+  line-height: 1.3;
+}
+.chisel-carve-btn {
+  min-width: 96px;
+  padding: 9px 10px;
 }
 .altar-balance strong {
   color: var(--ink-gold);

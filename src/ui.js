@@ -2,12 +2,14 @@ import gsap from 'gsap';
 import { getDraftRoomsForLoop, COLORS } from './config.js';
 import { CROWNS, CROWN_ORDER, getCrownDef } from './crowns.js';
 import { DECREES, DECREE_ORDER, computeRunScoreMultiplier } from './decrees.js';
-import { getReadySynergyForCard } from './synergies.js';
-import { MUTATIONS, MUTATION_BY_ID, getMutationLevelBreakdown } from './mutations.js';
+import { getReadySynergyForCard, SYNERGIES, SYNERGY_ORDER, findDuoForFamilies } from './synergies.js?v=2.6.0';
+import { MUTATIONS, MUTATION_BY_ID, getMutationLevelBreakdown } from './mutations.js?v=2.6.0';
+import { FAMILIES, FAMILY_ORDER, getActiveResonances, getFamilyCounts } from './families.js?v=2.6.0';
 import { PALETTES, PALETTE_ORDER, getPaletteDef, applyPaletteToDocument } from './palettes.js';
 import { DOSSIER_ENTRIES, DOSSIER_ORDER } from './dossier.js';
 import { CURRENT_VERSION, PATCH_NOTES } from './changelog.js';
-import { ALTAR_ORDER, ALTAR_UPGRADES } from './altar.js';
+import { ALTAR_ORDER, ALTAR_UPGRADES, ALTAR_SECTORS } from './altar.js';
+import { createAltarCanvasController } from './altarCanvas.js';
 
 const SEEN_PATCH_KEY = 'osc_seen_patch_version';
 
@@ -56,8 +58,14 @@ export function createDraftAndHudUI(callbacks = {}) {
   const titleCrownShardsEl = document.getElementById('title-crown-shards');
   const modalAltar = document.getElementById('modal-altar');
   const altarShardsValEl = document.getElementById('altar-shards-val');
-  const altarToggleBtn = document.getElementById('altar-toggle-btn');
-  const altarUpgradesListEl = document.getElementById('altar-upgrades-list');
+  const altarResetBtn = document.getElementById('altar-reset-btn');
+  const altarZoomResetBtn = document.getElementById('altar-zoom-reset-btn');
+  const altarCanvasEl = document.getElementById('altar-canvas');
+  const chiselSectorTagEl = document.getElementById('chisel-sector-tag');
+  const chiselRankTallyEl = document.getElementById('chisel-rank-tally');
+  const chiselNameEl = document.getElementById('chisel-name');
+  const chiselDescEl = document.getElementById('chisel-desc');
+  const chiselCarveBtn = document.getElementById('chisel-carve-btn');
   const altarCloseBtn = document.getElementById('altar-close-btn');
   const desktopShardsEl = document.getElementById('desktop-shards');
   const mobileShardsEl = document.getElementById('mobile-shards');
@@ -202,13 +210,262 @@ export function createDraftAndHudUI(callbacks = {}) {
   let patchNotesOpen = false;
   let altarOpen = false;
   let buildOpen = false;
+  let indexOpen = false;
+  let indexTab = 'muts';
+  let indexFamFilter = 'ALL';
+  let indexSearchQuery = '';
+  let indexSelectedMutId = null;
+  let indexHighlightSynId = null;
   let lastOwnedBuild = [];
   let lastSynergiesBuild = [];
   let lastGetLevelFn = () => 1;
   let altarMgrRef = null;
 
+  const modalIndex = document.getElementById('modal-index');
+  const indexCloseBtn = document.getElementById('index-close-btn');
+  const indexBodyEl = document.getElementById('index-body');
+  const indexDetailEl = document.getElementById('index-detail');
+  const indexMutControls = document.getElementById('index-mut-controls');
+  const indexFamFilters = document.getElementById('index-fam-filters');
+  const indexSearchEl = document.getElementById('index-search');
+  const titleIndexBtn = document.getElementById('title-index-btn');
+  const draftIndexBtn = document.getElementById('draft-index-btn');
+  const pauseIndexBtn = document.getElementById('pause-index-btn');
+  const indexTabBtns = document.querySelectorAll('.index-tab-btn');
+
+  function getSeenSets() {
+    const rec = unlockMgrRef?.getRecords?.() || {};
+    return {
+      seenMuts: new Set(Array.isArray(rec.seenMutations) ? rec.seenMutations : []),
+      seenSyns: new Set(Array.isArray(rec.seenSynergies) ? rec.seenSynergies : []),
+    };
+  }
+
+  function renderIndex() {
+    if (!indexBodyEl) return;
+    indexTabBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.tab === indexTab));
+    if (indexMutControls) indexMutControls.classList.toggle('hidden', indexTab !== 'muts');
+    if (indexDetailEl) {
+      indexDetailEl.classList.add('hidden');
+      indexDetailEl.innerHTML = '';
+    }
+
+    const ownedIds = lastOwnedBuild.map((m) => m.id);
+    const ownedSet = new Set(ownedIds);
+    const activeSynSet = new Set(lastSynergiesBuild.map((s) => s.id));
+    const { seenMuts, seenSyns } = getSeenSets();
+
+    // Pending pair info (when ownedIds.length % 2 === 1, next pick completes a Combo!)
+    const pendingPartnerId = ownedIds.length % 2 === 1 ? ownedIds[ownedIds.length - 1] : null;
+    const pendingFam = pendingPartnerId ? MUTATION_BY_ID[pendingPartnerId]?.family : null;
+
+    if (indexTab === 'run') {
+      const counts = getFamilyCounts(ownedIds, MUTATION_BY_ID);
+      const { active: resList } = getActiveResonances(ownedIds, MUTATION_BY_ID);
+      const pipHtml = `<div class="index-pip-bar">${FAMILY_ORDER.map((f) => {
+        const c = counts[f] || 0;
+        const isRes = c >= 2;
+        return `<span class="index-pip ${isRes ? 'is-res' : ''}" style="--fam-col:${FAMILIES[f].color}">${f} ${c}/4${c >= 4 ? ' [MAX]' : (c >= 2 ? ' [RES]' : '')}</span>`;
+      }).join('')}</div>`;
+
+      const oneAwayHtml = pendingFam
+        ? `<div class="index-row-card" style="--card-col:var(--ink-cyan)"><div class="index-row-top"><span class="index-row-name">NEXT PICK COMPLETES DUO</span><span class="index-stamp is-away">1 AWAY</span></div><div class="index-row-desc">Armed with <strong>${MUTATION_BY_ID[pendingPartnerId]?.name} [${pendingFam}]</strong> — pick any other Family to trigger a Duo!</div></div>`
+        : `<div class="index-row-card" style="--card-col:var(--ink-muted)"><div class="index-row-top"><span class="index-row-name">PAIR STATUS</span><span class="index-stamp">${ownedIds.length === 0 ? 'PICK 1 + 2 -> DUO' : 'READY FOR NEXT PAIR'}</span></div><div class="index-row-desc">Every 2 mutations picked form a Cross-Family Duo (1+2, 3+4, 5+6...).</div></div>`;
+
+      const synHtml = lastSynergiesBuild.map((s) => `
+        <div class="index-row-card is-active" style="--card-col:${s.color}">
+          <div class="index-row-top"><span class="index-row-name">&#9889; ${s.name} (${s.familyPair.join(' + ')})</span><span class="index-stamp is-active">ACTIVE</span></div>
+          <div class="index-row-desc">${s.desc}</div>
+        </div>
+      `).join('');
+
+      const resHtml = resList.map((r) => `
+        <div class="index-row-card" style="--card-col:${r.color}">
+          <div class="index-row-top"><span class="index-row-name">${r.name}</span><span class="index-stamp is-active">${r.count}/4 SET</span></div>
+          <div class="index-row-desc">${r.desc}</div>
+        </div>
+      `).join('');
+
+      const mutHtml = lastOwnedBuild.length > 0
+        ? lastOwnedBuild.map((m) => {
+          const lv = lastGetLevelFn(m.id) || 1;
+          const rows = getMutationLevelBreakdown(m).map((r) => `<div class="build-lv-row ${r.level <= lv ? 'is-active' : ''}"><span class="build-lv-tag">LV.${r.level}</span>${r.text.replace(/^LV\.\d+:\s*/i, '')}</div>`).join('');
+          return `<div class="index-row-card" style="--card-col:${m.color}"><div class="index-row-top"><span class="index-row-name">${m.name} [${m.family}]</span><span class="index-stamp is-active">LV.${lv}</span></div>${rows}</div>`;
+        }).join('')
+        : `<div class="mut-empty">NO MUTATIONS EQUIPPED YET THIS RUN</div>`;
+
+      indexBodyEl.innerHTML = pipHtml + oneAwayHtml + synHtml + resHtml + mutHtml;
+      return;
+    }
+
+    if (indexTab === 'muts') {
+      if (indexFamFilters) {
+        indexFamFilters.innerHTML = ['ALL', ...FAMILY_ORDER].map((f) => {
+          const col = f === 'ALL' ? '#F4F4F0' : FAMILIES[f].color;
+          return `<button class="index-fam-btn ${indexFamFilter === f ? 'is-active' : ''}" type="button" data-fam="${f}" style="--fam-col:${col}">${f}</button>`;
+        }).join('');
+        indexFamFilters.querySelectorAll('.index-fam-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            indexFamFilter = btn.dataset.fam || 'ALL';
+            indexSelectedMutId = null;
+            renderIndex();
+          });
+        });
+      }
+
+      const q = indexSearchQuery.trim().toLowerCase();
+      const list = MUTATIONS.filter((m) => {
+        if (indexFamFilter !== 'ALL' && m.family !== indexFamFilter) return false;
+        if (q && !m.name.toLowerCase().includes(q) && !m.desc.toLowerCase().includes(q) && !m.family.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      indexBodyEl.innerHTML = list.map((m) => {
+        const isOwned = ownedSet.has(m.id);
+        const isLogged = isOwned || seenMuts.has(m.id);
+        const stamp = isOwned ? `<span class="index-stamp is-active">LV.${lastGetLevelFn(m.id) || 1}</span>` : `<span class="index-stamp ${isLogged ? 'is-logged' : ''}">${isLogged ? 'LOGGED' : 'UNSEEN'}</span>`;
+        return `
+          <div class="index-row-card ${indexSelectedMutId === m.id ? 'is-active' : ''}" data-mut-id="${m.id}" style="--card-col:${m.color}">
+            <div class="index-row-top">
+              <span class="index-row-name">${m.name} <span class="family-pill" style="--fam-col:${m.color}">${m.family}</span></span>
+              ${stamp}
+            </div>
+            <div class="index-row-desc">${m.desc}</div>
+          </div>
+        `;
+      }).join('');
+
+      indexBodyEl.querySelectorAll('[data-mut-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          indexSelectedMutId = el.dataset.mutId;
+          renderIndex();
+        });
+      });
+
+      if (indexSelectedMutId && MUTATION_BY_ID[indexSelectedMutId] && indexDetailEl) {
+        const m = MUTATION_BY_ID[indexSelectedMutId];
+        const rows = getMutationLevelBreakdown(m).map((r) => `<div class="build-lv-row is-active"><span class="build-lv-tag">LV.${r.level}</span>${r.text.replace(/^LV\.\d+:\s*/i, '')}</div>`).join('');
+        const pairs = FAMILY_ORDER.filter((f) => f !== m.family).map((otherF) => findDuoForFamilies(m.family, otherF)).filter(Boolean);
+        indexDetailEl.innerHTML = `
+          <div class="index-row-top"><span class="index-row-name" style="color:${m.color}">${m.name} // ${m.family}</span><span class="rarity-pill rarity-${m.rarity}">${m.rarity}</span></div>
+          ${rows}
+          <div class="index-pairs-row">${pairs.map((s) => `<button class="index-pair-pill" type="button" data-jump-syn="${s.id}">+${s.familyPair.find((x) => x !== m.family)} -> ${s.name}</button>`).join('')}</div>
+        `;
+        indexDetailEl.classList.remove('hidden');
+        indexDetailEl.querySelectorAll('[data-jump-syn]').forEach((p) => {
+          p.addEventListener('click', () => {
+            indexTab = 'syns';
+            indexHighlightSynId = p.dataset.jumpSyn;
+            renderIndex();
+          });
+        });
+      }
+      return;
+    }
+
+    if (indexTab === 'syns') {
+      const entries = SYNERGY_ORDER.map((id) => {
+        const s = SYNERGIES[id];
+        const isActive = activeSynSet.has(id);
+        const isAway = !isActive && pendingFam && s.familyPair.includes(pendingFam);
+        const isLogged = isActive || seenSyns.has(id);
+        const rank = isActive ? 0 : (isAway ? 1 : 2);
+        return { s, isActive, isAway, isLogged, rank };
+      }).sort((a, b) => a.rank - b.rank);
+
+      indexBodyEl.innerHTML = entries.map(({ s, isActive, isAway, isLogged }) => {
+        const stamp = isActive
+          ? '<span class="index-stamp is-active">ACTIVE</span>'
+          : (isAway ? '<span class="index-stamp is-away">1 AWAY</span>' : `<span class="index-stamp ${isLogged ? 'is-logged' : ''}">${isLogged ? 'LOGGED' : 'UNSEEN'}</span>`);
+        return `
+          <div class="index-row-card ${indexHighlightSynId === s.id || isActive ? 'is-active' : ''}" style="--card-col:${s.color}">
+            <div class="index-row-top">
+              <span class="index-row-name">[${s.familyPair[0]}] + [${s.familyPair[1]}] &rarr; ${s.name}</span>
+              ${stamp}
+            </div>
+            <div class="index-row-desc"><strong>${s.trigger}:</strong> ${s.desc}</div>
+          </div>
+        `;
+      }).join('');
+      return;
+    }
+
+    // Tab 4: FAMILIES & GLOSSARY
+    const famHtml = FAMILY_ORDER.map((f) => {
+      const def = FAMILIES[f];
+      return `
+        <div class="index-row-card" style="--card-col:${def.color}">
+          <div class="index-row-top"><span class="index-row-name" style="color:${def.color}">${def.name}</span><span class="index-stamp">SET BONUS</span></div>
+          <div class="index-row-desc">${def.res2Desc}<br/>${def.res4Desc}</div>
+        </div>
+      `;
+    }).join('');
+    const glossary = [
+      ['PARRY CHAIN x3 SHIELD BREAK', 'Reaching x3+ Parry Chain lets your bullet shatter Aegis & Bulwark shields on contact.'],
+      ['GILDED GUARD', 'Single-use golden barrier that absorbs 1 hit without losing HP.'],
+      ['VAULT DOOR', 'Crimson exit doorway: harder wave, 2x Ink Shards, and guaranteed Synergy/Upgrade Draft.'],
+      ['WALL-WARP SLIT', 'Cyan portal slit on arena walls that teleports bullets & beams to the opposite slit.'],
+      ['CRUCIBLE EXPOSED', 'After Crucible fires its shockwave ring, its core opens for 1.25s—hit it then for a kill.'],
+      ['PAIRWISE DUOS', 'Pick 1+2 forms Combo #1, Pick 3+4 forms Combo #2, Pick 5+6 forms Combo #3.'],
+    ].map(([k, v]) => `
+      <div class="index-row-card" style="--card-col:var(--ink-gold)">
+        <div class="index-row-top"><span class="index-row-name">${k}</span></div>
+        <div class="index-row-desc">${v}</div>
+      </div>
+    `).join('');
+    indexBodyEl.innerHTML = famHtml + `<div class="build-section-label">COMBAT GLOSSARY</div>` + glossary;
+  }
+
+  function openIndex(defaultTab = null) {
+    if (indexOpen) return;
+    indexOpen = true;
+    indexTab = defaultTab || (titleOpen ? 'muts' : 'run');
+    indexHighlightSynId = null;
+    renderIndex();
+    modalIndex?.classList.remove('hidden');
+    if (!titleOpen && !draftOpen && !pauseOpen) callbacks.onPauseChange?.(true);
+  }
+
+  function closeIndex() {
+    if (!indexOpen) return;
+    indexOpen = false;
+    modalIndex?.classList.add('hidden');
+    if (!titleOpen && !draftOpen && !pauseOpen) callbacks.onPauseChange?.(false);
+  }
+
+  indexTabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      indexTab = btn.dataset.tab || 'muts';
+      indexHighlightSynId = null;
+      renderIndex();
+    });
+  });
+  indexSearchEl?.addEventListener('input', () => {
+    indexSearchQuery = indexSearchEl.value || '';
+    renderIndex();
+  });
+  indexCloseBtn?.addEventListener('click', closeIndex);
+  titleIndexBtn?.addEventListener('click', () => openIndex('muts'));
+  draftIndexBtn?.addEventListener('click', () => openIndex('run'));
+  pauseIndexBtn?.addEventListener('click', () => openIndex('run'));
+
   function renderBuildModal() {
     if (!buildModalList) return;
+    const ownedIdsArr = lastOwnedBuild.map((m) => m.id);
+    const { active: resList } = getActiveResonances(ownedIdsArr, MUTATION_BY_ID);
+    const resHtml = resList.length > 0
+      ? `<div class="build-section-label">FAMILY RESONANCES</div>` +
+        resList.map((r) => `
+          <div class="build-mut-card" style="--mut-accent:${r.color}">
+            <div class="build-mut-head">
+              <span class="build-mut-name">${r.name}</span>
+              <span class="build-mut-lv">${r.count}/4 SET</span>
+            </div>
+            <div class="build-lv-row is-active">${r.desc}</div>
+          </div>
+        `).join('')
+      : '';
+
     const synHtml = lastSynergiesBuild.length > 0
       ? `<div class="build-section-label">ACTIVE DUO SYNERGIES</div>` +
         lastSynergiesBuild.map((s) => `
@@ -235,7 +492,7 @@ export function createDraftAndHudUI(callbacks = {}) {
           return `
             <div class="build-mut-card" style="--mut-accent:${m.color}">
               <div class="build-mut-head">
-                <span class="build-mut-name">${m.name}</span>
+                <span class="build-mut-name">${m.name} <span class="family-pill" style="--fam-color:${m.color}">${m.family || ''}</span></span>
                 <span class="build-mut-lv">LV.${lv} / 3</span>
               </div>
               <div class="build-lv-rows">${rows}</div>
@@ -265,7 +522,7 @@ export function createDraftAndHudUI(callbacks = {}) {
         }).join('')
       : '';
 
-    buildModalList.innerHTML = synHtml + ownedHtml + codexHtml;
+    buildModalList.innerHTML = resHtml + synHtml + ownedHtml + codexHtml;
   }
 
   function openBuildModal() {
@@ -290,8 +547,13 @@ export function createDraftAndHudUI(callbacks = {}) {
     if (e.target === modalBuild) closeBuildModal();
   });
 
+  const altarCanvasCtrl = createAltarCanvasController(altarCanvasEl, {
+    onSelect: () => renderChiselTray(),
+  });
+
   function bindAltarManager(mgr) {
     altarMgrRef = mgr;
+    altarCanvasCtrl.bindAltarManager(mgr);
     syncAltarHud();
   }
 
@@ -300,57 +562,69 @@ export function createDraftAndHudUI(callbacks = {}) {
     const st = altarMgrRef.getAltarState();
     if (titleCrownShardsEl) titleCrownShardsEl.textContent = `◆${st.crownShards}`;
     if (altarShardsValEl) altarShardsValEl.textContent = `◆ ${st.crownShards}`;
-    if (altarToggleBtn) {
-      altarToggleBtn.textContent = st.enabled ? 'ALTAR: ON' : 'ALTAR: OFF';
-      altarToggleBtn.classList.toggle('is-on', st.enabled);
+  }
+
+  function renderChiselTray() {
+    if (!altarMgrRef) return;
+    syncAltarHud();
+    const id = altarCanvasCtrl.getSelected() || ALTAR_ORDER[0];
+    const def = ALTAR_UPGRADES[id];
+    if (!def) return;
+    const rank = altarMgrRef.getRank(id);
+    const unlockable = altarMgrRef.isUnlockable(id);
+    const isMax = rank >= def.maxRank;
+    const nextCost = altarMgrRef.getNextCost(id);
+    const canBuy = altarMgrRef.canAfford(id);
+    const roman = ['UNCARVED', 'RANK I', 'RANK II', 'RANK III'][rank] || `RANK ${rank}`;
+    const secName = ALTAR_SECTORS[def.sector]?.name || def.tag;
+
+    if (chiselSectorTagEl) {
+      chiselSectorTagEl.textContent = `${secName} · ${def.tag}`;
+      chiselSectorTagEl.style.color = def.color;
+    }
+    if (chiselRankTallyEl) chiselRankTallyEl.textContent = `${roman} / ${def.maxRank}`;
+    if (chiselNameEl) {
+      chiselNameEl.textContent = def.name;
+      chiselNameEl.style.color = def.color;
+    }
+    if (chiselDescEl) chiselDescEl.textContent = def.desc(Math.max(1, rank));
+    if (chiselCarveBtn) {
+      if (isMax) {
+        chiselCarveBtn.textContent = 'MAXED';
+        chiselCarveBtn.disabled = true;
+      } else if (!unlockable) {
+        chiselCarveBtn.textContent = 'ADJACENT REQ';
+        chiselCarveBtn.disabled = true;
+      } else {
+        chiselCarveBtn.textContent = `CARVE ◆ ${nextCost}`;
+        chiselCarveBtn.disabled = !canBuy;
+      }
     }
   }
 
-  function renderAltarUpgrades() {
-    if (!altarUpgradesListEl || !altarMgrRef) return;
-    const st = altarMgrRef.getAltarState();
-    syncAltarHud();
-    altarUpgradesListEl.innerHTML = ALTAR_ORDER.map((id) => {
-      const def = ALTAR_UPGRADES[id];
-      const rank = st.ranks[id] || 0;
-      const isMax = rank >= def.maxRank;
-      const nextCost = isMax ? null : def.costs[rank];
-      const canBuy = nextCost !== null && st.crownShards >= nextCost;
-      const btnText = isMax ? 'MAXED' : `◆ ${nextCost}`;
-      return `
-        <div class="altar-row" style="--altar-color:${def.color}">
-          <div class="altar-row-meta">
-            <div class="altar-row-head">
-              <span class="altar-row-name">${def.name}</span>
-              <span class="altar-row-rank">LV ${rank}/${def.maxRank}</span>
-            </div>
-            <div class="altar-row-desc">${def.desc(Math.max(1, rank))}</div>
-          </div>
-          <button type="button" class="altar-buy-btn" data-altar-id="${id}" ${canBuy ? '' : 'disabled'}>${btnText}</button>
-        </div>
-      `;
-    }).join('');
+  chiselCarveBtn?.addEventListener('click', () => {
+    if (!altarMgrRef) return;
+    const id = altarCanvasCtrl.getSelected();
+    const res = altarMgrRef.buyUpgrade(id);
+    if (res.ok) {
+      altarCanvasCtrl.triggerCarveJuice(id);
+      callbacks.onAltarBuy?.(res);
+      renderChiselTray();
+    }
+  });
 
-    altarUpgradesListEl.querySelectorAll('.altar-buy-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.getAttribute('data-altar-id');
-        const res = altarMgrRef.buyUpgrade(id);
-        if (res.ok) {
-          callbacks.onAltarBuy?.(res);
-          renderAltarUpgrades();
-        }
-      });
-    });
-  }
+  altarZoomResetBtn?.addEventListener('click', () => altarCanvasCtrl.resetView());
 
   function openAltar() {
     altarOpen = true;
-    renderAltarUpgrades();
+    renderChiselTray();
     modalAltar?.classList.remove('hidden');
+    altarCanvasCtrl.start();
   }
 
   function closeAltar() {
     altarOpen = false;
+    altarCanvasCtrl.stop();
     modalAltar?.classList.add('hidden');
   }
 
@@ -359,11 +633,12 @@ export function createDraftAndHudUI(callbacks = {}) {
   modalAltar?.addEventListener('click', (e) => {
     if (e.target === modalAltar) closeAltar();
   });
-  altarToggleBtn?.addEventListener('click', () => {
+  altarResetBtn?.addEventListener('click', () => {
     if (!altarMgrRef) return;
-    const next = !altarMgrRef.getAltarState().enabled;
-    altarMgrRef.setEnabled(next);
-    renderAltarUpgrades();
+    altarMgrRef.refundTree();
+    altarCanvasCtrl.setSelected('vitality');
+    callbacks.onAltarBuy?.({ ok: true });
+    renderChiselTray();
   });
 
   function updateShardsHud(count = 0) {
@@ -1045,12 +1320,17 @@ export function createDraftAndHudUI(callbacks = {}) {
 
     cards.forEach((card, idx) => {
       const readySyn = getReadySynergyForCard(card.id, ownedIds);
-      const partnerName = readySyn ? (MUTATION_BY_ID[readySyn.partnerId]?.name || readySyn.partnerId) : '';
+      const partnerName = readySyn
+        ? (FAMILIES[readySyn.partnerFamily]?.short || MUTATION_BY_ID[readySyn.partnerId]?.name || '')
+        : '';
       const synTagHtml = readySyn && !card.isUpgrade
-        ? `<div class="synergy-ready-tag">&#9889; SYNERGY READY // ${readySyn.synergy.name}</div><div class="synergy-partner-sub">+ ${partnerName}</div>`
+        ? `<div class="synergy-ready-tag">&#9889; DUO READY // ${readySyn.synergy.name}</div><div class="synergy-partner-sub">+ ${partnerName}</div>`
         : '';
       const upgradeTagHtml = card.isUpgrade
-        ? `<div class="draft-upgrade-tag ${card.offerLevel >= 3 ? 'is-max' : ''}">${card.offerLevel >= 3 ? 'MAX // LV.3' : 'UPGRADE // LV.2'}</div>`
+        ? `<div class="draft-upgrade-tag ${card.offerLevel >= 3 ? 'is-max' : ''}">${card.offerLevel >= 4 ? 'LV.4 // MASTERWORK' : (card.offerLevel >= 3 ? 'MAX // LV.3' : 'UPGRADE // LV.2')}</div>`
+        : '';
+      const famTag = card.family
+        ? `<span class="family-pill" style="--fam-color:${FAMILIES[card.family]?.color || card.color}">${card.family}</span>`
         : '';
 
       const btn = document.createElement('button');
@@ -1065,6 +1345,7 @@ export function createDraftAndHudUI(callbacks = {}) {
           ${upgradeTagHtml}
           ${synTagHtml}
           <div class="card-tags">
+            ${famTag}
             <span class="rarity-pill rarity-${card.rarity}">${card.rarity}</span>
             <span class="hook-pill">${card.hookTag}</span>
           </div>
@@ -1096,10 +1377,21 @@ export function createDraftAndHudUI(callbacks = {}) {
   draftRerollBtn?.addEventListener('click', triggerDraftReroll);
 
   function onWindowKeyDown(e) {
+    if (e.code === 'Tab' && !recordsOpen && !patchNotesOpen && !altarOpen) {
+      e.preventDefault();
+      if (indexOpen) closeIndex();
+      else openIndex(titleOpen ? 'muts' : 'run');
+      return;
+    }
+    if (indexOpen) {
+      if (e.key === 'Escape') closeIndex();
+      return;
+    }
     if (draftOpen && !choosing) {
       if (e.key === '1') selectIndex(0);
       else if (e.key === '2') selectIndex(1);
       else if (e.key === '3') selectIndex(2);
+      else if (e.key === '4' && activeCards.length >= 4) selectIndex(3);
       else if (e.code === 'KeyR') triggerDraftReroll();
       return;
     }
@@ -1353,6 +1645,9 @@ export function createDraftAndHudUI(callbacks = {}) {
     openBuildModal,
     closeBuildModal,
     isBuildOpen: () => buildOpen,
+    openIndex,
+    closeIndex,
+    isIndexOpen: () => indexOpen,
     updateShardsHud,
     updateGuardHud,
     setCrownShardsEarned,

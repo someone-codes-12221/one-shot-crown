@@ -109,13 +109,25 @@ export function createBossRig(worldContainer, enemyLayer, beamLayer) {
     blinkGhosts.push({ x, y, life: 0.35, maxLife: 0.35 });
   }
 
-  function playCutIn(onDone) {
+  function playCutIn(onDone, archetype = 'arbiter') {
     const cutin = document.getElementById('boss-intro-cutin');
+    const eyebrow = document.getElementById('boss-intro-eyebrow');
     const title = document.getElementById('boss-intro-title');
     const line = document.getElementById('boss-intro-line');
     if (!cutin) {
       onDone?.();
       return;
+    }
+    const isWarden = archetype === 'rift_warden';
+    if (eyebrow) {
+      eyebrow.textContent = isWarden ? 'ROOM 20 // ACT II SOVEREIGN' : 'ROOM 10 // CROWN GUARDIAN';
+    }
+    if (title) {
+      title.textContent = isWarden ? 'THE RIFT WARDEN' : 'THE ARBITER';
+      title.style.color = isWarden ? '#38BDF8' : '';
+    }
+    if (line) {
+      line.style.background = isWarden ? '#38BDF8' : '';
     }
     cutin.classList.remove('hidden');
     gsap.killTweensOf([cutin, title, line]);
@@ -219,11 +231,24 @@ export function createBossRig(worldContainer, enemyLayer, beamLayer) {
 
     root.visible = true;
     crownRelic.visible = false;
+    const isWarden = boss.archetype === 'rift_warden';
 
     const vibX = boss.phase === 3 ? (Math.random() - 0.5) * 2.4 : 0;
     const vibY = boss.phase === 3 ? (Math.random() - 0.5) * 2.4 : 0;
     root.position.set(boss.x + vibX, boss.y + vibY);
     chassis.scale.set(1);
+
+    if (isWarden) {
+      const ha = elapsed * 1.35;
+      const hr = 44 + Math.sin(elapsed * 4.5) * 2.5;
+      const pts = [];
+      for (let i = 0; i < 4; i++) {
+        const a = ha + (i * Math.PI) / 2;
+        pts.push(boss.x + Math.cos(a) * hr, boss.y + Math.sin(a) * hr);
+      }
+      worldGfx.poly(pts).stroke({ width: 2, color: 0x38BDF8, alpha: 0.72 });
+      worldGfx.circle(boss.x, boss.y, 20).stroke({ width: 1.5, color: 0x38BDF8, alpha: 0.55 });
+    }
 
     // Track flying bullet (or player) with precision core eye
     const lookAngle = bullet.active
@@ -314,15 +339,19 @@ export function createBossRig(worldContainer, enemyLayer, beamLayer) {
         .stroke({ width: 2, color: COLORS.coreAccent, alpha: 0.85 });
     }
 
-    // Phase 2 Banked Return dashed crimson telegraph
+    // Phase 2 Banked Return / Slit-Warp dashed telegraph
     if (boss.bankTelegraphTimer > 0 && boss.bankTelegraphPts) {
       const { x0, y0, x1, y1, x2, y2 } = boss.bankTelegraphPts;
+      const tCol = boss.bankTelegraphIsCyan ? 0x38BDF8 : COLORS.tier3;
       worldGfx
-        .moveTo(x0, y0).lineTo(x1, y1).lineTo(x2, y2)
-        .stroke({ width: 2, color: COLORS.tier3, alpha: 0.82 });
+        .moveTo(x0, y0).lineTo(x1, y1)
+        .stroke({ width: 2, color: tCol, alpha: 0.85 });
+      if (!boss.bankTelegraphIsCyan) {
+        worldGfx.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: 2, color: tCol, alpha: 0.82 });
+      }
       worldGfx
         .poly([x1, y1 - 6, x1 + 6, y1, x1, y1 + 6, x1 - 6, y1])
-        .stroke({ width: 1.5, color: COLORS.playerArmor, alpha: 0.9 });
+        .stroke({ width: 1.8, color: boss.bankTelegraphIsCyan ? 0x38BDF8 : COLORS.playerArmor, alpha: 0.95 });
     }
 
     // Phase 2 Rising Mirror Pillars 0.55s floor warning outlines
@@ -336,16 +365,42 @@ export function createBossRig(worldContainer, enemyLayer, beamLayer) {
       }
     }
 
-    // Phase 2 Directional Guard Arc (±62° = 1.082 rad)
+    // Phase 2 Directional Guard Arc (Arbiter ±62° bronze vs Rift Warden dual orbiting ±42° cyan)
     if (boss.phase === 2 && boss.guardStaggerTimer <= 0) {
-      const gStart = boss.guardAngle - 1.082;
-      const gEnd = boss.guardAngle + 1.082;
-      worldGfx
-        .arc(boss.x, boss.y, boss.radius + 10, gStart, gEnd)
-        .stroke({ width: 4.5, color: COLORS.bronzeBevel, alpha: 0.9 });
-      worldGfx
-        .arc(boss.x, boss.y, boss.radius + 13, gStart + 0.08, gEnd - 0.08)
-        .stroke({ width: 1.5, color: COLORS.coreAccent, alpha: 0.75 });
+      if (isWarden) {
+        for (const offset of [0, Math.PI]) {
+          const gStart = boss.guardAngle + offset - 0.73;
+          const gEnd = boss.guardAngle + offset + 0.73;
+          worldGfx
+            .arc(boss.x, boss.y, boss.radius + 10, gStart, gEnd)
+            .stroke({ width: 4.5, color: 0x38BDF8, alpha: 0.92 });
+          worldGfx
+            .arc(boss.x, boss.y, boss.radius + 13, gStart + 0.06, gEnd - 0.06)
+            .stroke({ width: 1.5, color: COLORS.coreAccent, alpha: 0.8 });
+        }
+      } else {
+        const gStart = boss.guardAngle - 1.082;
+        const gEnd = boss.guardAngle + 1.082;
+        worldGfx
+          .arc(boss.x, boss.y, boss.radius + 10, gStart, gEnd)
+          .stroke({ width: 4.5, color: COLORS.bronzeBevel, alpha: 0.9 });
+        worldGfx
+          .arc(boss.x, boss.y, boss.radius + 13, gStart + 0.08, gEnd - 0.08)
+          .stroke({ width: 1.5, color: COLORS.coreAccent, alpha: 0.75 });
+      }
+    }
+
+    // Rift Warden Paired Rift Tears
+    if (boss.riftTears && boss.riftTears.length > 0) {
+      for (const rt of boss.riftTears) {
+        if (rt.state === 'warn') {
+          const pulse = 0.4 + Math.sin(elapsed * 26) * 0.35;
+          worldGfx.moveTo(rt.x1, rt.y1).lineTo(rt.x2, rt.y2).stroke({ width: 2.2, color: 0x38BDF8, alpha: pulse });
+        } else {
+          worldGfx.moveTo(rt.x1, rt.y1).lineTo(rt.x2, rt.y2).stroke({ width: 15, color: 0x38BDF8, alpha: 0.85 });
+          worldGfx.moveTo(rt.x1, rt.y1).lineTo(rt.x2, rt.y2).stroke({ width: 5, color: COLORS.playerArmor, alpha: 1 });
+        }
+      }
     }
 
     // Phase 1+ Crescent Ink Wave windup & projectiles
@@ -389,18 +444,19 @@ export function createBossRig(worldContainer, enemyLayer, beamLayer) {
         .stroke({ width: 2, color: COLORS.playerArmor, alpha: 0.85 });
     }
 
-    // Phase 3 Chalk Execution Lines
+    // Phase 3 Chalk Execution Lines / Rift Warden Slit-Collapse Grid
     if (boss.chalkLines && boss.chalkLines.length > 0) {
       for (const cl of boss.chalkLines) {
+        const lineCol = cl.isRiftGrid ? 0x38BDF8 : COLORS.tier3;
         if (cl.state === 'warn') {
           const pulse = 0.45 + Math.sin(elapsed * 28) * 0.35;
           worldGfx
             .moveTo(cl.x1, cl.y1).lineTo(cl.x2, cl.y2)
-            .stroke({ width: 2.2, color: COLORS.tier3, alpha: pulse });
+            .stroke({ width: 2.2, color: lineCol, alpha: pulse });
         } else {
           worldGfx
             .moveTo(cl.x1, cl.y1).lineTo(cl.x2, cl.y2)
-            .stroke({ width: 16, color: COLORS.tier3, alpha: 0.85 });
+            .stroke({ width: 16, color: lineCol, alpha: 0.85 });
           worldGfx
             .moveTo(cl.x1, cl.y1).lineTo(cl.x2, cl.y2)
             .stroke({ width: 5, color: COLORS.playerArmor, alpha: 1 });

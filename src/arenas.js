@@ -512,6 +512,10 @@ export const ACT2_ROOMS = [
       { id: 's20_l', pairId: 's20_r', x: 22, y: 460, nx: 1, ny: 0, len: 96 },
       { id: 's20_r', pairId: 's20_l', x: 518, y: 460, nx: -1, ny: 0, len: 96 },
     ],
+    prisms: [
+      { id: 'p20_l', cx: 150, cy: 560, r: 15 },
+      { id: 'p20_r', cx: 390, cy: 560, r: 15 },
+    ],
     waves: [],
   },
 ];

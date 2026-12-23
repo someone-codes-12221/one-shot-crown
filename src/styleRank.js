@@ -72,10 +72,11 @@ export function resetStyleRank() {
   return getStyleSnapshot();
 }
 
-export function addStyle(eventOrAmount) {
-  const amount = typeof eventOrAmount === 'string'
+export function addStyle(eventOrAmount, mult = 1.0) {
+  const base = typeof eventOrAmount === 'string'
     ? (STYLE_EVENTS[eventOrAmount] || 0)
     : (Number.isFinite(eventOrAmount) ? eventOrAmount : 0);
+  const amount = base * (Number.isFinite(mult) && mult > 0 ? mult : 1.0);
 
   if (amount <= 0) {
     lastRankedUp = false;
@@ -95,10 +96,11 @@ export function addStyle(eventOrAmount) {
   return getStyleSnapshot();
 }
 
-export function penalizeStyle() {
+export function penalizeStyle(keepCurrentFloor = false) {
   const prevIdx = rankIndex;
-  const prevRankFloor = prevIdx > 0 ? STYLE_RANKS[prevIdx - 1].min : 0;
-  meter = clampMeter(prevRankFloor);
+  const targetIdx = keepCurrentFloor ? prevIdx : Math.max(0, prevIdx - 1);
+  const targetFloor = STYLE_RANKS[targetIdx]?.min || 0;
+  meter = clampMeter(targetFloor);
   graceTimer = 0;
   rankIndex = resolveRankIndex(meter);
   lastRankedUp = false;
@@ -106,7 +108,17 @@ export function penalizeStyle() {
   return getStyleSnapshot();
 }
 
-export function updateStyleRank(dt, isActive = false) {
+export function warmStyleMeter(pct01 = 0) {
+  const target = clampMeter((Number.isFinite(pct01) ? pct01 : 0) * 650);
+  if (target > meter) {
+    meter = target;
+    rankIndex = resolveRankIndex(meter);
+    if (rankIndex > peakRankIndex) peakRankIndex = rankIndex;
+  }
+  return getStyleSnapshot();
+}
+
+export function updateStyleRank(dt, isActive = false, decayMult = 1.0) {
   lastRankedUp = false;
   lastRankChanged = false;
   if (!isActive || !Number.isFinite(dt) || dt <= 0) {
@@ -119,9 +131,10 @@ export function updateStyleRank(dt, isActive = false) {
   }
 
   const def = STYLE_RANKS[rankIndex] || STYLE_RANKS[0];
+  const safeDecayMult = Number.isFinite(decayMult) && decayMult >= 0 ? decayMult : 1.0;
   if (def.decay > 0 && meter > 0) {
     const prevIdx = rankIndex;
-    meter = clampMeter(meter - def.decay * dt);
+    meter = clampMeter(meter - def.decay * safeDecayMult * dt);
     rankIndex = resolveRankIndex(meter);
     lastRankChanged = rankIndex !== prevIdx;
   }

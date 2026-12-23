@@ -132,7 +132,7 @@ export function separateEnemies(enemies, allSegments) {
   }
 }
 
-export function applyMagneticYank(bullet, playerX, playerY, dt) {
+export function applyMagneticYank(bullet, playerX, playerY, dt, yankSpeedMult = 1.0) {
   if (!bullet.active || bullet.capturedBy || dt <= 0) return;
 
   const tx = playerX - bullet.x;
@@ -161,11 +161,12 @@ export function applyMagneticYank(bullet, playerX, playerY, dt) {
     turnRate *= YANK_CONFIG.antiOrbitBoost;
   }
 
-  const maxStep = turnRate * dt;
+  const maxStep = turnRate * (Number.isFinite(yankSpeedMult) ? yankSpeedMult : 1.0) * dt;
   const nextAngle = curAngle + Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
+  const spdMult = Number.isFinite(yankSpeedMult) ? yankSpeedMult : 1.0;
 
-  bullet.vx = Math.cos(nextAngle) * bullet.speed;
-  bullet.vy = Math.sin(nextAngle) * bullet.speed;
+  bullet.vx = Math.cos(nextAngle) * bullet.speed * spdMult;
+  bullet.vy = Math.sin(nextAngle) * bullet.speed * spdMult;
 }
 
 export function checkParryCatch(bullet, player, parryScale = 1) {
@@ -438,6 +439,19 @@ export function checkBossChalkLineHit(boss, player) {
   return false;
 }
 
+export function checkBossRiftTearHit(boss, player) {
+  if (!boss?.active || !boss.alive || !boss.riftTears || player.dashTimer > 0) return false;
+  const hitR = player.radius + 8;
+  for (let i = 0; i < boss.riftTears.length; i++) {
+    const rt = boss.riftTears[i];
+    if (rt.state !== 'fire') continue;
+    if (pointToSegmentDistSq(player.x, player.y, rt.x1, rt.y1, rt.x2, rt.y2) <= hitR * hitR) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, boss = null) {
   if (!bullet.active || bullet.capturedBy || !Number.isFinite(dt) || dt <= 0) return 0;
   if (!Number.isFinite(bullet.x) || !Number.isFinite(bullet.y) || !Number.isFinite(bullet.vx) || !Number.isFinite(bullet.vy)) {
@@ -503,7 +517,7 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
         const pdx = bullet.x - prism.cx;
         const pdy = bullet.y - prism.cy;
         if (pdx * pdx + pdy * pdy <= pHitR * pHitR) {
-          prism.cooldown = 3.0;
+          prism.cooldown = 3.0 * (callbacks?.prismCdMult || 1.0);
           callbacks.onPrismTrigger?.(prism, bullet);
           break;
         }

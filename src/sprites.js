@@ -3107,7 +3107,7 @@ export function createInkShardsLayer(parentContainer) {
     }
   }
 
-  function update(dt, playerX, playerY, elapsed, onCollect) {
+  function update(dt, playerX, playerY, elapsed, onCollect, magnetRadius = 92) {
     gfx.clear();
     if (shards.length === 0) return;
 
@@ -3118,7 +3118,7 @@ export function createInkShardsLayer(parentContainer) {
       const dy = playerY - s.y;
       const dist = Math.hypot(dx, dy) || 1;
 
-      if (dist < 92) s.magnet = true;
+      if (dist < magnetRadius) s.magnet = true;
 
       if (s.magnet) {
         const pull = 680;
@@ -3165,6 +3165,7 @@ export function createInkShardsLayer(parentContainer) {
     update,
     clear,
     getCount: () => shards.length,
+    getPositions: () => shards.map((s) => ({ x: s.x, y: s.y })),
   };
 }
 

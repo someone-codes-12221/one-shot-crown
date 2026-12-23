@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#08090C" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>ONE-SHOT CROWN // v2.0.0</title>
+  <title>ONE-SHOT CROWN // v2.6.0</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E1015'/%3E%3Cpolygon points='4,24 6,10 12,16 16,6 20,16 26,10 28,24' fill='%23F5B841'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=IBM+Plex+Mono:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" />
-  <link rel="stylesheet" href="./style.css?v=2.0.0d" />
+  <link rel="stylesheet" href="./style.css?v=2.2.0" />
   <script type="importmap">
     {
       "imports": {
@@ -30,7 +30,7 @@
     <aside class="sidebar sidebar-left" aria-label="Game Status">
       <div class="panel-header">
         <div class="brand-tag">ISSUE 01 // ZINE EDITION <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
-        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v2.0.0</span></h1>
+        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v2.6.0</span></h1>
       </div>
 
       <div class="panel-section">
@@ -109,7 +109,7 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">ARENA 540×960 // v2.0.0</div>
+        <div class="arena-spec">ARENA 540×960 // v2.6.0</div>
       </div>
     </aside>
 
@@ -195,7 +195,7 @@
               <rect x="8" y="39" width="48" height="3" fill="#F4F4F0"/>
             </svg>
           </div>
-          <button id="title-patch-btn" class="title-version title-patch-btn" type="button" title="View Patch Notes">ISSUE 01 // v2.0.0 <span id="title-patch-new" class="patch-new-badge hidden">NEW</span></button>
+          <button id="title-patch-btn" class="title-version title-patch-btn" type="button" title="View Patch Notes">ISSUE 01 // v2.6.0 <span id="title-patch-new" class="patch-new-badge hidden">NEW</span></button>
           <h2 class="title-logo">ONE-SHOT<br/>CROWN</h2>
 
           <!-- Crown Selector Strip -->
@@ -219,8 +219,9 @@
               <button id="title-records-btn" class="title-btn-util" type="button">RECORDS</button>
               <button id="title-options-btn" class="title-btn-util" type="button">OPTIONS &#9881;</button>
             </div>
-            <div class="title-util-row two-col">
+            <div class="title-util-row three-col">
               <button id="title-altar-btn" class="title-btn-util title-btn-altar" type="button">INK ALTAR <span id="title-crown-shards" class="altar-shard-pill">&#9670;0</span></button>
+              <button id="title-index-btn" class="title-btn-util" type="button">INDEX</button>
               <button id="title-patch-notes-btn" class="title-btn-util" type="button">PATCH NOTES <span id="title-patch-new-btn" class="patch-new-badge hidden">NEW</span></button>
             </div>
           </div>
@@ -254,17 +255,31 @@
           </div>
         </div>
 
-        <!-- Ink Altar (Permanent Meta-Progression) Modal -->
+        <!-- Ink Altar (The Fractured Monolith) Modal -->
         <div id="modal-altar" class="end-overlay hidden" role="dialog" aria-label="The Ink Altar">
-          <div class="overlay-card altar-card">
-            <div class="overlay-tag tag-gold">META-PROGRESSION // PERMANENT</div>
-            <h2 class="overlay-title">THE INK ALTAR</h2>
-            <div class="altar-top-bar">
-              <span class="altar-balance">CROWN SHARDS: <strong id="altar-shards-val">&#9670; 0</strong></span>
-              <button id="altar-toggle-btn" class="opt-toggle is-on" type="button">ALTAR: ON</button>
+          <div class="altar-monolith-shell">
+            <div class="altar-drafting-top">
+              <span class="altar-balance">CROWN SHARDS <strong id="altar-shards-val">&#9670; 0</strong></span>
+              <div class="altar-top-actions">
+                <button id="altar-zoom-reset-btn" class="hud-btn" type="button">ZOOM RESET</button>
+                <button id="altar-reset-btn" class="hud-btn" type="button">RESET TREE</button>
+                <button id="altar-close-btn" class="hud-btn" type="button">CLOSE</button>
+              </div>
             </div>
-            <div id="altar-upgrades-list" class="altar-upgrades-list"></div>
-            <button id="altar-close-btn" class="overlay-btn gold-btn" type="button">CLOSE</button>
+            <div class="altar-canvas-wrap">
+              <canvas id="altar-canvas"></canvas>
+            </div>
+            <div id="altar-chisel-tray" class="altar-chisel-tray">
+              <div class="chisel-meta">
+                <div class="chisel-head">
+                  <span id="chisel-sector-tag" class="chisel-tag">VESSEL // BONE</span>
+                  <span id="chisel-rank-tally" class="chisel-rank">UNCARVED</span>
+                </div>
+                <div id="chisel-name" class="chisel-name">EXTRA VITALITY</div>
+                <div id="chisel-desc" class="chisel-desc">Select a shard touching your carved territory.</div>
+              </div>
+              <button id="chisel-carve-btn" class="altar-buy-btn chisel-carve-btn" type="button">CARVE &#9670; 25</button>
+            </div>
           </div>
         </div>
 
@@ -308,7 +323,10 @@
             <div class="draft-hint">TAP CARD OR PRESS [1] [2] [3]</div>
           </div>
           <div id="draft-cards" class="draft-cards"></div>
-          <button id="draft-reroll-btn" class="draft-reroll-btn" type="button">&#8635; REROLL [0] <span class="reroll-hotkey">[R]</span></button>
+          <div class="draft-actions-row">
+            <button id="draft-reroll-btn" class="draft-reroll-btn" type="button">&#8635; REROLL [0] <span class="reroll-hotkey">[R]</span></button>
+            <button id="draft-index-btn" class="draft-reroll-btn draft-index-btn" type="button">? INDEX <span class="reroll-hotkey">[TAB]</span></button>
+          </div>
         </div>
 
         <!-- Mid-Run Greed Deal Overlay -->
@@ -366,9 +384,35 @@
             </div>
             <div class="pause-actions">
               <button id="pause-resume-btn" class="overlay-btn gold-btn" type="button">RESUME [ESC]</button>
+              <button id="pause-index-btn" class="overlay-btn" type="button">THE INDEX [TAB]</button>
               <button id="pause-restart-btn" class="overlay-btn" type="button">RESTART RUN</button>
               <button id="pause-title-btn" class="overlay-btn dark-btn" type="button">RETURN TO TITLE</button>
             </div>
+          </div>
+        </div>
+
+        <!-- THE INDEX (60 Mutations, 15 Synergies, Families & Glossary) -->
+        <div id="modal-index" class="end-overlay hidden" role="dialog" aria-label="The Index">
+          <div class="overlay-card index-card">
+            <div class="index-head">
+              <div>
+                <div class="overlay-tag tag-gold">MIDNIGHT ZINE // CODEX</div>
+                <h2 class="overlay-title">THE INDEX</h2>
+              </div>
+              <button id="index-close-btn" class="hud-btn" type="button">CLOSE [ESC]</button>
+            </div>
+            <div class="index-tabs" role="tablist">
+              <button id="index-tab-run" class="index-tab-btn" type="button" data-tab="run">THIS RUN</button>
+              <button id="index-tab-muts" class="index-tab-btn" type="button" data-tab="muts">MUTATIONS (60)</button>
+              <button id="index-tab-syns" class="index-tab-btn" type="button" data-tab="syns">SYNERGIES (15)</button>
+              <button id="index-tab-fam" class="index-tab-btn" type="button" data-tab="fam">FAMILIES &amp; KEY</button>
+            </div>
+            <div id="index-mut-controls" class="index-mut-controls hidden">
+              <div id="index-fam-filters" class="index-fam-filters"></div>
+              <input id="index-search" class="index-search" type="text" placeholder="Search 60 mutations..." autocomplete="off" />
+            </div>
+            <div id="index-body" class="index-body"></div>
+            <div id="index-detail" class="index-detail hidden"></div>
           </div>
         </div>
 
@@ -426,7 +470,7 @@
         <!-- Backtick (`) Debug Console Overlay -->
         <div id="debug-console" class="debug-console hidden" role="dialog" aria-label="Debug Console">
           <div class="debug-header">
-            <span>CROWN TERMINAL // v2.0.0</span>
+            <span>CROWN TERMINAL // v2.6.0</span>
             <span class="debug-hint">TAB AUTOCOMPLETE · ESC CLOSE</span>
           </div>
           <div id="debug-log" class="debug-log"></div>
@@ -492,11 +536,11 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">MIDNIGHT ZINE // v2.0.0</div>
+        <div class="arena-spec">MIDNIGHT ZINE // v2.6.0</div>
       </div>
     </aside>
   </div>
 
-  <script type="module" src="./src/main.js?v=2.0.0d"></script>
+  <script type="module" src="./src/main.js?v=2.2.0"></script>
 </body>
 </html>

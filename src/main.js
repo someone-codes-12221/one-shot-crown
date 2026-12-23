@@ -14,13 +14,13 @@ import {
   SLOWMO_CONFIG,
   BOSS_CONFIG,
 } from './config.js';
-import { ROOMS, getRoomDef, ROMAN_NUMERALS } from './arenas.js';
+import { ROOMS, getRoomDef, ROMAN_NUMERALS } from './arenas.js?v=2.6.0';
 import {
   ENEMY_TYPES,
   findFairSpawnPosition,
   createEnemyInstance,
   updateEnemyAI,
-} from './enemies.js';
+} from './enemies.js?v=2.6.0';
 import {
   buildArenaContainer,
   createPlayerRig,
@@ -37,9 +37,9 @@ import {
   createInkShardsLayer,
   createRoomDoorsLayer,
   createBlackMarketLayer,
-} from './sprites.js?v=2.0.0d';
-import { createBossRig } from './bossVisuals.js';
-import { createArbiterBoss } from './boss.js';
+} from './sprites.js?v=2.6.0';
+import { createBossRig } from './bossVisuals.js?v=2.6.0';
+import { createArbiterBoss } from './boss.js?v=2.6.0';
 import { createInputController } from './input.js';
 import {
   resolveCircleArenaSegments,
@@ -63,29 +63,32 @@ import {
   checkBossCleaveHit,
   checkBossInkWaveHit,
   checkBossChalkLineHit,
-} from './physics.js';
+  checkBossRiftTearHit,
+} from './physics.js?v=2.6.0';
 import { createPlayer, createBullet } from './entities.js';
 import { createFxManager } from './fx.js';
 import { createAudioEngine } from './audio.js';
 import { createMusicEngine } from './music.js';
 import { createHookBus } from './hooks.js';
-import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js?v=2.0.0d';
-import { createDraftAndHudUI } from './ui.js?v=2.0.0d';
+import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js?v=2.6.0';
+import { createDraftAndHudUI } from './ui.js?v=2.6.0';
 import { createDebugConsole } from './debugConsole.js';
 import { createRunRNG } from './rng.js';
 import { createRecordsManager } from './records.js';
 import { CROWNS, getCrownDef } from './crowns.js';
 import { DECREES, computeRunScoreMultiplier } from './decrees.js';
-import { SYNERGIES, SYNERGY_ORDER, getActiveSynergies, checkNewSynergies } from './synergies.js?v=2.0.0';
+import { SYNERGIES, SYNERGY_ORDER, getActiveSynergies, checkNewSynergies } from './synergies.js?v=2.6.0';
+import { getOwnedFamiliesSet } from './families.js?v=2.6.0';
 import { rollGreedDeals } from './greed.js';
 import { PALETTES, getPaletteDef } from './palettes.js';
-import { createAltarManager, computeCrownShardReward } from './altar.js';
-import { isBlackMarketRoom, rollNextDoors, rollBlackMarketOffers } from './doors.js';
+import { createAltarManager, computeCrownShardReward } from './altar.js?v=2.6.0';
+import { isBlackMarketRoom, rollNextDoors, rollBlackMarketOffers } from './doors.js?v=2.6.0';
 import {
   resetStyleRank,
   addStyle,
   penalizeStyle,
   updateStyleRank,
+  warmStyleMeter,
   setStyleRankDebug,
   getStyleSnapshot,
 } from './styleRank.js';
@@ -372,6 +375,29 @@ async function bootstrap() {
     let marketRerollsLeft = 1;
     let bossesClearedThisRun = 0;
     let pendingNextRoomIdx = 0;
+    let stubbornClayUsed = false;
+    let blackInkCreditUsed = false;
+    let masterPlateUsedThisAct = false;
+    let firstRerollThisActUsed = false;
+    let openVaultUsedThisAct = false;
+    let masterworkUsedThisRun = false;
+    let fatedDuoUsedThisRun = false;
+    let banishChargesLeft = 0;
+    let banishedMutationIds = [];
+    let rerollDiscountPct = 0;
+    let flawlessStreakCount = 0;
+    let flawlessPreBoss = false;
+    let vaultStreakCount = 0;
+    let roomsWithoutShrine = 0;
+    let ashRecoveryTimer = 0;
+    let endingParryChain = 0;
+    let roomShardsPicked = 0;
+    let voltCagePts = [];
+    let roomElapsedSec = 0;
+    let roomParryCount = 0;
+    let slitBonusUsedThisRoom = false;
+    let postDashTimer = 0;
+    let chainAnchorLeft = 0;
     let stateTimer = 0;
     let introElapsed = 0;
     let introSlitPlayed = false;
@@ -435,18 +461,31 @@ async function bootstrap() {
       const n = Math.max(0, Math.floor(Number(amount) || 0));
       if (n <= 0) return;
       runInkShards += n;
+      roomShardsPicked += n;
       ui.updateShardsHud(runInkShards);
+      if (mutMgr.hasSynergy('shrapnel_pinata') && gameState === 'COMBAT') {
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const e = enemies[i];
+          if (e && e.alive && e.spawningTimer <= 0 && Math.hypot(e.x - player.state.x, e.y - player.state.y) <= 105) {
+            killEnemy(e, false);
+          }
+        }
+      }
     }
 
     function spawnShardsBurst(x, y, baseCount, color = 0x38BDF8) {
       const bonuses = altarMgr.getActiveBonuses(rng.isDaily());
       const doorMult = currentDoorType === 'vault' ? 2.0 : 1.0;
-      const total = Math.max(1, Math.round(baseCount * doorMult * (bonuses.shardMult || 1)));
+      const greedSetMult = mutMgr.hasFamilyResonance('GREED', 2) ? 1.2 : 1.0;
+      const hexSetMult = mutMgr.hasFamilyResonance('HEX', 4) ? (1 + activeDecrees.length * 0.15) : 1.0;
+      const total = Math.max(1, Math.round(baseCount * doorMult * (bonuses.shardMult || 1) * greedSetMult * hexSetMult));
       inkShards.spawnBurst(x, y, Math.min(12, total), color, Math.max(1, Math.ceil(total / Math.min(12, total))));
     }
 
-    function grantMutationWithSynergy(id) {
-      const res = mutMgr.grantMutation(id);
+    function grantMutationWithSynergy(id, maxAllowedLevel = 3) {
+      const res = mutMgr.grantMutation(id, maxAllowedLevel);
+      if (res?.level === 4) masterworkUsedThisRun = true;
+      recordsMgr.markIndexSeen(id, (res?.newSynergies || []).map((s) => s.id));
       if (res?.upgraded) {
         const mutName = MUTATION_BY_ID[id]?.name || id;
         ui.showBannerToast(`${mutName} // LV.${res.level}`);
@@ -503,8 +542,8 @@ async function bootstrap() {
         audio.playCardPick();
       },
       onPauseChange: (paused) => {
-        inputCtrl.setDisabled(paused || dbg.isOpen() || ui.isBuildOpen() || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE');
-        music.setMuffled(paused || ui.isBuildOpen() || gameState === 'DRAFT' || dbg.isOpen());
+        inputCtrl.setDisabled(paused || dbg.isOpen() || ui.isBuildOpen() || ui.isIndexOpen() || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE');
+        music.setMuffled(paused || ui.isBuildOpen() || ui.isIndexOpen() || gameState === 'DRAFT' || dbg.isOpen());
       },
       onStartRun: (isDaily) => {
         try {
@@ -586,6 +625,10 @@ async function bootstrap() {
           ui.closeAltar();
           return;
         }
+        if (ui.isIndexOpen()) {
+          ui.closeIndex();
+          return;
+        }
         if (ui.isBuildOpen()) {
           ui.closeBuildModal();
           return;
@@ -640,7 +683,8 @@ async function bootstrap() {
     function getScoreMultiplier() {
       const chainMult = 1 + Math.min(player.state.parryChain, 12) * 0.25;
       const styleMult = getStyleSnapshot().mult || 1.0;
-      return chainMult * runScoreMult * styleMult;
+      const altarBonus = altarMgr.getActiveBonuses(rng.isDaily()).scoreMultBonus || 1.0;
+      return chainMult * runScoreMult * styleMult * altarBonus;
     }
 
     function addScore(points, pop = false) {
@@ -650,15 +694,23 @@ async function bootstrap() {
     }
 
     function handleStyleGain(eventOrAmount) {
-      const snap = addStyle(eventOrAmount);
+      const altarBonuses = altarMgr.getActiveBonuses(rng.isDaily());
+      const isTrick = eventOrAmount === 'bank_hit' || eventOrAmount === 'trick_shot';
+      const snap = addStyle(eventOrAmount, isTrick ? (altarBonuses.trickStyleMult || 1.0) : 1.0);
       if (snap.rankedUp) {
         audio.playStyleUp(snap.rank);
         if (snap.rank === 'S' || snap.rank === 'CROWN') {
           fx.triggerHaptic([12, 18]);
         }
       }
-      if (gameState === 'COMBAT' && snap.rankIndex >= 2) {
-        const bonusShards = snap.rank === 'CROWN' ? 3 : (snap.rank === 'S' ? 2 : 1);
+      if (altarBonuses.masterPlate && !masterPlateUsedThisAct && snap.rank === 'CROWN') {
+        masterPlateUsedThisAct = true;
+        player.state.gildedGuard = (player.state.gildedGuard || 0) + 1;
+        ui.updateGuardHud(player.state.gildedGuard);
+        ui.showBannerToast('MASTER PLATE // GILDED GUARD');
+      }
+      if (gameState === 'COMBAT' && snap.rankIndex >= 3 && (eventOrAmount === 'dash_parry' || eventOrAmount === 'hijack_counter' || snap.rankedUp)) {
+        const bonusShards = snap.rank === 'CROWN' ? 2 : 1;
         spawnShardsBurst(player.state.x, player.state.y, bonusShards, 0xF5B841);
       }
       ui.updateStyleHud(snap);
@@ -764,7 +816,18 @@ async function bootstrap() {
         sparks,
         audio,
         hasSynergy: (id) => mutMgr.hasSynergy(id),
+        hasFamilyResonance: (fam, tier) => mutMgr.hasFamilyResonance(fam, tier),
         getLevel: (id) => mutMgr.getLevel(id),
+        addInkShards,
+        spawnShardsBurst,
+        detonateKegNear: (kx, ky, rad = 90) => {
+          for (const k of arena.getActiveKegs()) {
+            if (!k.detonated && Math.hypot(k.cx - kx, k.cy - ky) <= rad) {
+              k.armed = true;
+              k.fuseTimer = Math.min(k.fuseTimer > 0 ? k.fuseTimer : 0.08, 0.08);
+            }
+          }
+        },
         pushBulletOutOfWalls,
         teleportPlayerSafe,
         killEnemy,
@@ -781,7 +844,9 @@ async function bootstrap() {
     function syncPlayerParryScale() {
       const ringLv = mutMgr.getLevel('overclocked_ring');
       const base = ringLv >= 3 ? 1.45 : (ringLv >= 2 ? 1.35 : (ringLv >= 1 ? 1.25 : 1.0));
-      player.state.parryScale = base * (player.state.crownParryMult || 1.0) * overdriveEdgeMult;
+      const tempoSet = mutMgr.hasFamilyResonance('TEMPO', 4) && player.state.parryChain >= 5 ? 1.15 : 1.0;
+      const altarParry = altarMgr.getActiveBonuses(rng.isDaily()).parryMultBonus || 1.0;
+      player.state.parryScale = base * tempoSet * (player.state.crownParryMult || 1.0) * overdriveEdgeMult * altarParry;
     }
 
     function killEnemy(enemy, isShieldShatter = false, fromPrimaryBullet = false) {
@@ -798,17 +863,32 @@ async function bootstrap() {
       if (enemy.type) {
         recordsMgr.recordDossierKill(enemy.type.toLowerCase());
       }
+      const altarB = altarMgr.getActiveBonuses(rng.isDaily());
+      if (postDashTimer > 0 && altarB.dashKillRefund > 0 && player.state.dashCooldown > 0) {
+        player.state.dashCooldown = Math.max(0, player.state.dashCooldown - player.state.dashMaxCooldown * altarB.dashKillRefund);
+      }
+      if (
+        altarB.vexCutterRefund > 0 &&
+        ((enemy.type === 'RIFT_BLADE' && enemy.state === 'lunge') || (enemy.type === 'PRISM_MAGE' && enemy.state === 'cast'))
+      ) {
+        player.state.dashCooldown = Math.max(0, player.state.dashCooldown - player.state.dashMaxCooldown * altarB.vexCutterRefund);
+      }
+      if (altarB.redlineCap && player.state.parryChain >= 10) {
+        player.resetDashCooldown();
+      }
+      const gildedBonus = (altarB.gildedStyle && getStyleSnapshot().rankIndex >= 3) ? 1 : 0;
       if (enemy.isApex) {
         recordsMgr.recordDossierKill('apex');
         handleStyleGain('apex_kill');
         addScore(500 * getScoreMultiplier(), true);
         awardReroll(1);
-        spawnShardsBurst(enemy.x, enemy.y, 8, 0xF5B841);
+        const apexCount = Math.round(3 * (altarB.bountyLedgerMult || 1)) + gildedBonus;
+        spawnShardsBurst(enemy.x, enemy.y, apexCount, 0xF5B841);
         ui.showBannerToast('+500 APEX · +1 REROLL');
       } else {
         handleStyleGain('kill');
-        const comboBonus = player.state.parryChain >= 3 ? 2 : 0;
-        const baseShards = ((enemy.type === 'RAM' || enemy.type === 'CRUCIBLE') ? 6 : (enemy.type === 'BULWARK' || enemy.type === 'RONIN' ? 4 : 3)) + comboBonus;
+        const comboBonus = player.state.parryChain >= 4 ? 1 : 0;
+        const baseShards = ((enemy.type === 'RAM' || enemy.type === 'CRUCIBLE' || enemy.type === 'BULWARK') ? 2 : 1) + comboBonus + gildedBonus;
         spawnShardsBurst(enemy.x, enemy.y, baseShards, comboBonus > 0 ? 0xF5B841 : 0x38BDF8);
       }
       if (fromPrimaryBullet && (bullet.state.bouncesSinceParry >= 1 || bullet2.state.bouncesSinceParry >= 1)) {
@@ -964,6 +1044,7 @@ async function bootstrap() {
       ui.closePatchNotes();
       ui.closeAltar();
       ui.closeBuildModal();
+      ui.closeIndex();
 
       run.roomClearPending = false;
       run.roomClearSafe = false;
@@ -1017,12 +1098,21 @@ async function bootstrap() {
         audio.playHeal();
         ui.showBannerToast('PATCH UP // +1 HP');
       } else if (offer.kind === 'gilded_guard') {
-        player.state.gildedGuard = (player.state.gildedGuard || 0) + 1;
+        const buyAltar = altarMgr.getActiveBonuses(rng.isDaily());
+        const maxGuards = buyAltar.maxGildedGuards || 1;
+        player.state.gildedGuard = Math.min(maxGuards, (player.state.gildedGuard || 0) + 1);
+        if (buyAltar.marketGuardRank >= 2 && player.state.hp === 1 && player.state.crownId !== 'glass') {
+          player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
+          lastUiHp = -1;
+          audio.playHeal();
+        }
         ui.updateGuardHud(player.state.gildedGuard);
         audio.playShieldClang();
         ui.showBannerToast('GILDED GUARD ARMED');
       } else if (offer.kind === 'upgrade' || offer.kind === 'mutation') {
-        grantMutationWithSynergy(offer.mutationId);
+        const buyAltar = altarMgr.getActiveBonuses(rng.isDaily());
+        const maxLv = (buyAltar.masterEdition && !masterworkUsedThisRun) ? 4 : 3;
+        grantMutationWithSynergy(offer.mutationId, maxLv);
         syncPlayerParryScale();
         audio.playCardPick();
       } else if (offer.kind === 'rerolls') {
@@ -1030,12 +1120,34 @@ async function bootstrap() {
         audio.playCardPick();
         ui.showBannerToast(`+${offer.amount || 2} DRAFT REROLLS`);
       }
+      if (mutMgr.hasMutation('market_regular')) {
+        awardReroll(1);
+      }
+      if (mutMgr.hasSynergy('forged_credit') && activeDecrees.length > 0) {
+        activeDecrees.pop();
+        ui.updateCrownDecreeHud(activeCrownId, activeDecrees, rng.isDaily());
+        ui.showBannerToast('FORGED CREDIT // DECREE STRIPPED');
+      }
     }
 
     function openMarketRoom(roomDef, roomIdx) {
       const altarBonuses = altarMgr.getActiveBonuses(rng.isDaily());
-      marketRerollsLeft = altarBonuses.vipMarket ? 2 : 1;
+      if (altarBonuses.compoundInkRank > 0 && runInkShards > 0) {
+        const rate = altarBonuses.compoundInkRank >= 2 ? 0.20 : 0.10;
+        const cap = altarBonuses.compoundInkRank >= 2 ? 60 : 30;
+        const interest = Math.min(cap, Math.floor(runInkShards * rate));
+        if (interest > 0) {
+          addInkShards(interest);
+          ui.showBannerToast(`COMPOUND INK // +${interest} SHARDS`);
+        }
+      }
+      marketRerollsLeft = 3 + (altarBonuses.vipMarket ? 1 : 0) + (altarBonuses.extraMarketBells || 0);
       const partnerIds = getDraftPartnerIds(mutMgr.ownedIds);
+      const useCredit = altarBonuses.blackInkCredit && !blackInkCreditUsed;
+      if (useCredit) blackInkCreditUsed = true;
+      const useFreeSlot = altarBonuses.openVault && !openVaultUsedThisAct;
+      if (useFreeSlot) openVaultUsedThisAct = true;
+      const guardDiscount = altarBonuses.marketGuardRank >= 2 ? 0.30 : (altarBonuses.marketGuardRank >= 1 ? 0.15 : 0);
       const offers = rollBlackMarketOffers({
         allMutations: MUTATIONS,
         ownedIds: mutMgr.ownedIds,
@@ -1045,6 +1157,11 @@ async function bootstrap() {
         playerMaxHp: player.state.maxHp,
         crownId: player.state.crownId,
         vipMarket: altarBonuses.vipMarket,
+        discountPct: (altarBonuses.hagglerDiscount || 0) + rerollDiscountPct,
+        guardDiscount,
+        applyCreditSale: useCredit,
+        applyFreeSlot: useFreeSlot,
+        contrabandPass: altarBonuses.contrabandPass,
         rngNext: rng.next,
       });
       blackMarket.open(offers, marketRerollsLeft);
@@ -1073,6 +1190,7 @@ async function bootstrap() {
       pendingNextRoomIdx = nextRoomIdx;
       const nextCont = (loopCount - 1) * 10 + (nextRoomIdx + 1);
       const nextDef = getRoomDef(nextRoomIdx, loopCount);
+      const doorAltar = altarMgr.getActiveBonuses(rng.isDaily());
       const doors = rollNextDoors({
         nextContinuousRoom: nextCont,
         playerHp: player.state.hp,
@@ -1080,6 +1198,7 @@ async function bootstrap() {
         activeDecreesCount: activeDecrees.length,
         isBossNext: !!nextDef?.isBoss,
         isMarketNext: isBlackMarketRoom(nextCont),
+        tripleSightChance: doorAltar.tripleSightChance || 0,
         rngNext: rng.next,
       });
       roomDoors.open(doors);
@@ -1107,6 +1226,11 @@ async function bootstrap() {
 
       currentRoomIndex = roomIdx;
       currentWaveIndex = 0;
+      roomElapsedSec = 0;
+      roomParryCount = 0;
+      slitBonusUsedThisRoom = false;
+      roomShardsPicked = 0;
+      voltCagePts = [];
       tookDamageThisRoom = false;
       run.roomClearPending = false;
       run.roomClearSafe = false;
@@ -1114,6 +1238,7 @@ async function bootstrap() {
       roomHasSpawned = false;
       const contRoom = getContinuousRoomNumber();
       const roomDef = getRoomDef(currentRoomIndex, loopCount);
+      const roomAltarBonuses = altarMgr.getActiveBonuses(rng.isDaily());
 
       if (currentDoorType === 'shrine') {
         if (player.state.crownId !== 'glass' && player.state.hp < player.state.maxHp) {
@@ -1121,15 +1246,34 @@ async function bootstrap() {
           lastUiHp = -1;
           audio.playHeal();
           ui.showBannerToast('SHRINE // +1 HP RESTORED');
+          if (roomAltarBonuses.shrineWardRank >= 1 && activeDecrees.length > 0) {
+            activeDecrees.pop();
+            ui.updateCrownDecreeHud(activeCrownId, activeDecrees, rng.isDaily());
+          }
         } else if (activeDecrees.length > 0) {
           const stripped = activeDecrees.pop();
           ui.updateCrownDecreeHud(activeCrownId, activeDecrees, rng.isDaily());
           ui.showBannerToast(`SHRINE // ${String(stripped).toUpperCase()} PURIFIED`);
         } else {
-          player.state.gildedGuard = Math.max(player.state.gildedGuard || 0, 1);
+          const maxG = roomAltarBonuses.maxGildedGuards || 1;
+          player.state.gildedGuard = Math.min(maxG, (player.state.gildedGuard || 0) + 1);
           ui.updateGuardHud(player.state.gildedGuard);
           ui.showBannerToast('SHRINE // GILDED GUARD');
         }
+        if (roomAltarBonuses.stillWater && getStyleSnapshot().rankIndex >= 2) {
+          const maxG = roomAltarBonuses.maxGildedGuards || 1;
+          player.state.gildedGuard = Math.min(maxG, (player.state.gildedGuard || 0) + 1);
+          ui.updateGuardHud(player.state.gildedGuard);
+        }
+        roomsWithoutShrine = 0;
+        if (roomAltarBonuses.shrineWardRank >= 2) {
+          addInkShards(10);
+        }
+      }
+      if (currentDoorType === 'vault') {
+        vaultStreakCount += 1;
+      } else {
+        vaultStreakCount = 0;
       }
 
       const vaultExtra = currentDoorType === 'vault' ? 1 : 0;
@@ -1152,16 +1296,53 @@ async function bootstrap() {
       audio.setYankActive(false);
 
       arena.setLayout(isBlackMarketRoom(contRoom) ? 'open' : roomDef.layout);
+      const baseSlits = isBlackMarketRoom(contRoom) ? [] : (roomDef.slits || []);
+      const finalSlits = (baseSlits.length === 0 && !isBlackMarketRoom(contRoom) && mutMgr.hasSynergy('hall_of_mirrors'))
+        ? [
+          { id: 'hom_l', pairId: 'hom_r', x: 22, y: 460, nx: 1, ny: 0, len: 96 },
+          { id: 'hom_r', pairId: 'hom_l', x: 518, y: 460, nx: -1, ny: 0, len: 96 },
+        ]
+        : baseSlits;
       arena.setProps(
         isBlackMarketRoom(contRoom) ? [] : (roomDef.gates || []),
         isBlackMarketRoom(contRoom) ? [] : (roomDef.pillars || []),
         isBlackMarketRoom(contRoom) ? [] : (roomDef.kegs || []),
         isBlackMarketRoom(contRoom) ? [] : (roomDef.prisms || []),
-        isBlackMarketRoom(contRoom) ? [] : (roomDef.slits || [])
+        finalSlits
       );
       arena.setRoomRoman(roomDef.roman || ROMAN_NUMERALS[currentRoomIndex] || '');
       ui.updatePacingHud(roomDef.room, loopCount);
       syncPlayerParryScale();
+      if (roomAltarBonuses.startCombo > 0) {
+        player.state.parryChain = Math.max(player.state.parryChain, roomAltarBonuses.startCombo);
+      }
+      if (roomAltarBonuses.surgeCarryStacks > 0 && endingParryChain > 0) {
+        player.state.parryChain = Math.max(player.state.parryChain, Math.min(3, endingParryChain, roomAltarBonuses.surgeCarryStacks));
+      }
+      if (currentDoorType === 'vault' && roomAltarBonuses.overclockedVault) {
+        player.state.parryChain = Math.max(player.state.parryChain, 2);
+      }
+      if (roomAltarBonuses.warmInkPct > 0) {
+        ui.updateStyleHud(warmStyleMeter(roomAltarBonuses.warmInkPct));
+      }
+      if (roomDef.isBoss) {
+        if (roomAltarBonuses.obsidianBinding) {
+          if (player.state.crownId !== 'glass' && player.state.hp < player.state.maxHp) {
+            player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
+            lastUiHp = -1;
+          } else {
+            const maxG = roomAltarBonuses.maxGildedGuards || 1;
+            player.state.gildedGuard = Math.min(maxG, (player.state.gildedGuard || 0) + 1);
+            ui.updateGuardHud(player.state.gildedGuard);
+          }
+        }
+        if (flawlessPreBoss && roomAltarBonuses.doubleGuardBossBonus > 0) {
+          const maxG = roomAltarBonuses.maxGildedGuards || 1;
+          player.state.gildedGuard = Math.min(maxG, (player.state.gildedGuard || 0) + roomAltarBonuses.doubleGuardBossBonus);
+          ui.updateGuardHud(player.state.gildedGuard);
+          flawlessPreBoss = false;
+        }
+      }
       hookBus.emit('onRoomStart', buildHookCtx({ roomNum: roomDef.room }));
 
       if (isBlackMarketRoom(contRoom) && !roomDef.isBoss && !skipBossIntro) {
@@ -1184,7 +1365,7 @@ async function bootstrap() {
           introSlitPlayed = false;
           introChevronsPlayed = [false, false, false];
           inputCtrl.setDisabled(true);
-          bossRig.playCutIn();
+          bossRig.playCutIn(undefined, boss.state.archetype);
         }
         return;
       }
@@ -1197,16 +1378,10 @@ async function bootstrap() {
     }
 
     function getDraftPartnerIds(owned = []) {
-      const ownedSet = new Set(Array.isArray(owned) ? owned : []);
-      const partners = [];
-      for (const id of SYNERGY_ORDER) {
-        const syn = SYNERGIES[id];
-        if (!syn?.pair) continue;
-        const [a, b] = syn.pair;
-        if (ownedSet.has(a) && !ownedSet.has(b)) partners.push(b);
-        else if (ownedSet.has(b) && !ownedSet.has(a)) partners.push(a);
-      }
-      return partners;
+      if (!Array.isArray(owned) || owned.length % 2 !== 1) return [];
+      const partnerFam = MUTATION_BY_ID[owned[owned.length - 1]]?.family;
+      if (!partnerFam) return [];
+      return MUTATIONS.filter((m) => !owned.includes(m.id) && m.family !== partnerFam).map((m) => m.id);
     }
 
     function openMutationDraft(roomNum, onDone) {
@@ -1218,8 +1393,30 @@ async function bootstrap() {
       const maxCards = Math.max(1, baseCards - (greedMods.draftPenalty || 0));
       greedMods.draftPenalty = 0;
       const partnerIds = getDraftPartnerIds(mutMgr.ownedIds);
-      const draftOpts = currentDoorType === 'vault' ? { guaranteeVaultReward: true } : {};
-      const cards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, [], loopCount, partnerIds, draftOpts);
+      const draftAltar = altarMgr.getActiveBonuses(rng.isDaily());
+      const contRoomNow = getContinuousRoomNumber();
+      let finalMaxCards = maxCards;
+      if (currentDoorType === 'vault' && draftAltar.deepVaultChance > 0 && rng.next() < draftAltar.deepVaultChance) {
+        finalMaxCards = Math.max(finalMaxCards, 4);
+      }
+      if (contRoomNow % 10 === 0 && draftAltar.obsidianBinding) {
+        finalMaxCards = Math.max(finalMaxCards, 4);
+      }
+      const allowMasterwork = Boolean(draftAltar.masterEdition && !masterworkUsedThisRun);
+      const earlyForge = contRoomNow >= 3 && contRoomNow <= 6 ? (draftAltar.earlyForgeBoost || 0) : 0;
+      const forceFatedDuo = Boolean(draftAltar.fatedDuo && !fatedDuoUsedThisRun && contRoomNow >= 7 && partnerIds.length > 0);
+      if (forceFatedDuo) fatedDuoUsedThisRun = true;
+      const draftOpts = {
+        guaranteeVaultReward: currentDoorType === 'vault' || forceFatedDuo,
+        synergyWeightBoost: draftAltar.synergySightBoost || 0,
+        upgradeOddsBoost: (loopCount >= 2 ? (draftAltar.act2TemperBoost || 0) : 0) + (currentDoorType === 'vault' && draftAltar.vaultCompassRank >= 2 ? 0.15 : 0) + earlyForge,
+        crownAffinityBoost: draftAltar.crownAffinityBoost || 0,
+        crownId: activeCrownId,
+        banishedIds: banishedMutationIds,
+        allowMasterwork,
+      };
+      const cards = mutMgr.rollDraftCards(roomNum, rng.next, finalMaxCards, [], loopCount, partnerIds, draftOpts);
+      const draftRerolls = rerolls + (contRoomNow === 10 ? (draftAltar.sanctumRerolls || 0) : 0);
       ui.openDraft(
         roomNum,
         cards,
@@ -1242,7 +1439,7 @@ async function bootstrap() {
             addScore(2500, true);
             audio.playCardPick();
           } else {
-            grantMutationWithSynergy(chosen.id);
+            grantMutationWithSynergy(chosen.id, allowMasterwork ? 4 : 3);
             syncPlayerParryScale();
             audio.playCardPick();
           }
@@ -1252,12 +1449,20 @@ async function bootstrap() {
         },
         {
           ownedIds: mutMgr.ownedIds,
-          rerolls,
+          rerolls: draftRerolls,
           onReroll: (excludeIds) => {
             if (rerolls <= 0) return null;
             rerolls -= 1;
+            if (draftAltar.proofreader) {
+              rerollDiscountPct = Math.min(0.25, rerollDiscountPct + 0.05);
+            }
             audio.playCardPick();
-            const nextCards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, excludeIds, loopCount, partnerIds, draftOpts);
+            const firstUpg = draftAltar.splitDeckRank >= 2 && !firstRerollThisActUsed;
+            firstRerollThisActUsed = true;
+            const nextCards = mutMgr.rollDraftCards(roomNum, rng.next, finalMaxCards, excludeIds, loopCount, partnerIds, {
+              ...draftOpts,
+              guaranteeUpgrade: firstUpg,
+            });
             return { cards: nextCards, rerolls };
           },
         }
@@ -1358,11 +1563,50 @@ async function bootstrap() {
 
     function onRoomCleared(roomNum) {
       inkShards.magnetAll();
+      endingParryChain = player.state.parryChain;
+      const clrAltar = altarMgr.getActiveBonuses(rng.isDaily());
+      if (currentDoorType !== 'shrine') {
+        roomsWithoutShrine += 1;
+        if (clrAltar.tourniquetRank > 0 && roomsWithoutShrine >= 3) {
+          roomsWithoutShrine = 0;
+          const canHeal = clrAltar.tourniquetRank >= 2
+            ? (player.state.hp < Math.ceil(player.state.maxHp * 0.5))
+            : (player.state.hp === 1);
+          if (canHeal && player.state.crownId !== 'glass') {
+            player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
+            lastUiHp = -1;
+            audio.playHeal();
+            ui.showBannerToast('TOURNIQUET // +1 HP');
+          }
+        }
+      }
+      if (currentDoorType === 'vault' && clrAltar.vaultCompassRank >= 1) {
+        awardReroll(1);
+      }
+      if (clrAltar.styleDividendRank > 0) {
+        const idx = getStyleSnapshot().rankIndex;
+        const sBonus = idx >= 3 ? (clrAltar.styleDividendRank >= 2 ? 10 : 6) : (idx === 2 ? (clrAltar.styleDividendRank >= 2 ? 5 : 3) : 0);
+        if (sBonus > 0) addInkShards(sBonus);
+      }
+      if (clrAltar.precisionTaxRank > 0 && roomElapsedSec < 12) {
+        addInkShards(clrAltar.precisionTaxRank >= 2 ? 6 : 3);
+        warmStyleMeter(0.10);
+      }
       if (!tookDamageThisRoom) {
+        flawlessStreakCount += 1;
+        if (roomNum === 9 || roomNum === 19) flawlessPreBoss = true;
         const bonus = 500 * loopCount;
         addScore(bonus, true);
         awardReroll(1);
-        ui.showBannerToast(`FLAWLESS +${bonus} · +1 REROLL`);
+        const fBonus = clrAltar.flawlessBonusShards || 0;
+        if (fBonus > 0) {
+          addInkShards(fBonus);
+          ui.showBannerToast(`FLAWLESS +${bonus} · +${fBonus} SHARDS`);
+        } else {
+          ui.showBannerToast(`FLAWLESS +${bonus} · +1 REROLL`);
+        }
+      } else {
+        flawlessStreakCount = 0;
       }
 
       grantUnlocksWithToast({ roomCleared: roomNum });
@@ -1406,6 +1650,7 @@ async function bootstrap() {
       ui.closePatchNotes();
       ui.closeAltar();
       ui.closeBuildModal();
+      ui.closeIndex();
       ui.closeDecrees();
 
       const altarBonuses = altarMgr.getActiveBonuses(isDaily);
@@ -1436,6 +1681,7 @@ async function bootstrap() {
         player.state.maxHp += altarBonuses.extraMaxHp;
         player.state.hp = player.state.maxHp;
       }
+      player.state.gildedGuard = altarBonuses.startingGuard || 0;
       audio.setYankActive(false);
 
       mutMgr.clearAll();
@@ -1450,9 +1696,26 @@ async function bootstrap() {
 
       loopCount = 1;
       score = 0;
-      runInkShards = 0;
+      runInkShards = (altarBonuses.startingInkShards || 0) + (activeDecrees.length * (altarBonuses.decreeGambleBonus || 0));
       currentDoorType = 'mutation';
       bossesClearedThisRun = 0;
+      stubbornClayUsed = false;
+      blackInkCreditUsed = false;
+      masterPlateUsedThisAct = false;
+      firstRerollThisActUsed = false;
+      openVaultUsedThisAct = false;
+      masterworkUsedThisRun = false;
+      fatedDuoUsedThisRun = false;
+      banishChargesLeft = altarBonuses.banishCharges || 0;
+      banishedMutationIds = [];
+      rerollDiscountPct = 0;
+      flawlessStreakCount = 0;
+      flawlessPreBoss = false;
+      vaultStreakCount = 0;
+      roomsWithoutShrine = 0;
+      ashRecoveryTimer = 0;
+      endingParryChain = 0;
+      chainAnchorLeft = altarBonuses.chainAnchorRooms || 0;
       rerolls = 2 + altarBonuses.extraRerolls;
       runElapsedSec = 0;
       totalKills = 0;
@@ -1461,8 +1724,8 @@ async function bootstrap() {
       ui.updateStyleHud(resetStyleRank());
       ui.updateScoreHud(0, getScoreMultiplier(), false);
       ui.updateRerollsHud(rerolls);
-      ui.updateShardsHud(0);
-      ui.updateGuardHud(0);
+      ui.updateShardsHud(runInkShards);
+      ui.updateGuardHud(player.state.gildedGuard);
       music.setMuffled(false);
       music.setOverdrive(false);
 
@@ -1476,10 +1739,34 @@ async function bootstrap() {
       victoryOverlay?.classList.add('hidden');
       loopCount += 1;
       const altarBonuses = altarMgr.getActiveBonuses(rng.isDaily());
+      masterPlateUsedThisAct = false;
+      firstRerollThisActUsed = false;
+      openVaultUsedThisAct = false;
+      if (altarBonuses.secondBinding) stubbornClayUsed = false;
       rerolls = Math.max(rerolls, 2 + altarBonuses.extraRerolls);
       ui.updateRerollsHud(rerolls);
       currentDoorType = 'mutation';
       player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
+      if (altarBonuses.dryInkRank >= 2) {
+        player.state.gildedGuard = Math.max(player.state.gildedGuard || 0, 1);
+      }
+      if (altarBonuses.marrowReserveRank >= 1 && player.state.hp <= 1) {
+        player.state.hp = Math.min(player.state.maxHp, 2);
+      } else if (altarBonuses.marrowReserveRank >= 2 && player.state.hp > 1) {
+        player.state.gildedGuard = Math.max(player.state.gildedGuard || 0, 1);
+      }
+      ui.updateGuardHud(player.state.gildedGuard);
+      if (altarBonuses.pressProof) {
+        const upgPool = mutMgr.ownedIds.filter((id) => mutMgr.getLevel(id) < 3);
+        if (upgPool.length > 0) {
+          const pick = upgPool[Math.floor(rng.next() * upgPool.length)];
+          grantMutationWithSynergy(pick);
+          syncPlayerParryScale();
+        } else {
+          addInkShards(35);
+          ui.showBannerToast('PRESS PROOF // +35 SHARDS');
+        }
+      }
       lastUiHp = -1;
       startRoom(0);
     }
@@ -1506,18 +1793,60 @@ async function bootstrap() {
 
     function applyPlayerDamage(fatalCause = null) {
       if (run.roomClearSafe || gameState !== 'COMBAT') return;
+      const dmgAltar = altarMgr.getActiveBonuses(rng.isDaily());
       if ((player.state.gildedGuard || 0) > 0 && player.state.invulnTimer <= 0 && !player.state.godMode && player.state.dashTimer <= 0) {
         player.state.gildedGuard -= 1;
         player.state.invulnTimer = 0.85;
         ui.updateGuardHud(player.state.gildedGuard);
         sparks.spawnBurst(player.state.x, player.state.y, 0, -1, 20, COLORS.coreAccent, Math.PI * 2);
+        if (dmgAltar.shatterBufferRadius > 0 && mutationFx.mageOrbs) {
+          mutationFx.spawnShockRing(player.state.x, player.state.y, dmgAltar.shatterBufferRadius, COLORS.playerArmor);
+          for (let i = mutationFx.mageOrbs.length - 1; i >= 0; i--) {
+            const o = mutationFx.mageOrbs[i];
+            if (Math.hypot(o.x - player.state.x, o.y - player.state.y) <= dmgAltar.shatterBufferRadius) {
+              mutationFx.mageOrbs.splice(i, 1);
+            }
+          }
+        }
         audio.playShieldClang();
         fx.triggerWallBounce(0, 1);
         ui.showBannerToast('GILDED GUARD ABSORBED');
         return;
       }
-      if (!player.takeDamage()) return;
-      ui.updateStyleHud(penalizeStyle());
+      if (!player.state.godMode && player.state.invulnTimer <= 0 && player.state.dashTimer <= 0 && player.state.hp === 1 && mutMgr.hasSynergy('blood_contract') && runInkShards >= 50) {
+        runInkShards -= 50;
+        ui.updateShardsHud(runInkShards);
+        player.state.invulnTimer = 1.0;
+        mutationFx.spawnShockRing(player.state.x, player.state.y, 130, 0xF5B841);
+        audio.playShieldClang();
+        ui.showBannerToast('BLOOD CONTRACT // BLADES SHATTERED');
+        return;
+      }
+      if (!player.state.godMode && player.state.invulnTimer <= 0 && player.state.dashTimer <= 0 && player.state.hp === 1 && !stubbornClayUsed && dmgAltar.stubbornClay && getContinuousRoomNumber() >= 6) {
+        stubbornClayUsed = true;
+        player.state.invulnTimer = 1.0;
+        if (dmgAltar.secondBinding) {
+          bullet.recall();
+          bullet2.recall();
+          player.reloadForRoom();
+        }
+        if (mutationFx.mageOrbs) mutationFx.mageOrbs.length = 0;
+        mutationFx.spawnShockRing(player.state.x, player.state.y, 140, COLORS.playerArmor);
+        audio.playShieldClang();
+        ui.showBannerToast('STUBBORN CLAY // SURVIVED');
+        return;
+      }
+      const invulnBonus = dmgAltar.invulnBonusSec || 0;
+      if (!player.takeDamage(invulnBonus)) return;
+      if (dmgAltar.ashRecoverySec > 0) {
+        ashRecoveryTimer = dmgAltar.ashRecoverySec;
+      }
+      if (chainAnchorLeft > 0 && player.state.parryChain > 0) {
+        chainAnchorLeft -= 1;
+      } else {
+        player.state.parryChain = 0;
+      }
+      ui.updateStyleHud(penalizeStyle(dmgAltar.coldPoise));
       tookDamageThisRoom = true;
       mutMgr.mutState.siphonCount = 0;
       renderHearts(desktopHearts, player.state.hp, true);
@@ -1549,11 +1878,20 @@ async function bootstrap() {
         if (goChain) goChain.textContent = `x${player.state.bestParryChain}`;
         const peakRank = getStyleSnapshot().peakRank;
         ui.setPeakStyle(peakRank);
+        const endAltar = altarMgr.getActiveBonuses(rng.isDaily());
         const earned = computeCrownShardReward({
           roomsCleared: Math.max(0, contRoom - 1),
           peakRank,
           bossClearsThisRun: bossesClearedThisRun,
           isVictory: false,
+          crownShardMult: endAltar.crownShardMult || 1.0,
+          decreeCount: activeDecrees.length,
+          cleanProofMult: endAltar.cleanProofMult || 0,
+          synergyCount: mutMgr.getActiveSynergyList().length,
+          archivalMult: endAltar.archivalInkMult || 0,
+          flatBossBonus: endAltar.flatBossCrownShards || 0,
+          unspentInkShards: runInkShards,
+          carryoverRatio: endAltar.carryoverRatio || 0,
         });
         const totalCS = altarMgr.addCrownShards(earned);
         ui.setCrownShardsEarned(earned, totalCS);
@@ -1606,7 +1944,17 @@ async function bootstrap() {
       audio.playBossDefeat();
       music.setTrack('victory');
       recordsMgr.recordDossierKill(boss.state.archetype === 'rift_warden' ? 'rift_warden' : 'arbiter');
-      grantUnlocksWithToast({ bossCleared: true });
+      const vicPreAltar = altarMgr.getActiveBonuses(rng.isDaily());
+      if (vicPreAltar.cleanseSealCount > 0 && activeDecrees.length > 0) {
+        for (let ci = 0; ci < vicPreAltar.cleanseSealCount && activeDecrees.length > 0; ci++) {
+          activeDecrees.pop();
+        }
+        ui.updateCrownDecreeHud(activeCrownId, activeDecrees, rng.isDaily());
+      }
+      if (vicPreAltar.bossJackpotShards > 0) {
+        addInkShards(vicPreAltar.bossJackpotShards);
+      }
+      grantUnlocksWithToast({ bossCleared: true, monolithGold: Boolean(vicPreAltar.crownEdition && loopCount >= 2) });
 
       const contRoom = getContinuousRoomNumber();
       const bossClearSec = loopCount === 1 ? runElapsedSec : null;
@@ -1630,11 +1978,27 @@ async function bootstrap() {
       if (vicChain) vicChain.textContent = `x${player.state.bestParryChain}`;
       const peakRank = getStyleSnapshot().peakRank;
       ui.setPeakStyle(peakRank);
+      const vicAltar = altarMgr.getActiveBonuses(rng.isDaily());
+      if (vicAltar.dryInkRank >= 1 && player.state.crownId !== 'glass') {
+        player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
+        lastUiHp = -1;
+      }
+      if (vicAltar.crownMint && getStyleSnapshot().rankIndex >= 3) {
+        addInkShards(25);
+      }
       const earned = computeCrownShardReward({
         roomsCleared: contRoom,
         peakRank,
         bossClearsThisRun: bossesClearedThisRun,
         isVictory: true,
+        crownShardMult: vicAltar.crownShardMult || 1.0,
+        decreeCount: activeDecrees.length,
+        cleanProofMult: vicAltar.cleanProofMult || 0,
+        synergyCount: mutMgr.getActiveSynergyList().length,
+        archivalMult: vicAltar.archivalInkMult || 0,
+        flatBossBonus: (vicAltar.flatBossCrownShards || 0) + (vicAltar.crownMint && getStyleSnapshot().rankIndex >= 3 ? 25 : 0),
+        unspentInkShards: runInkShards,
+        carryoverRatio: vicAltar.carryoverRatio || 0,
       });
       const totalCS = altarMgr.addCrownShards(earned);
       ui.setCrownShardsEarned(earned, totalCS);
@@ -1708,6 +2072,10 @@ async function bootstrap() {
       },
       onCleaveWindup: () => audio.playLanceCharge(),
       onCleaveFire: () => audio.playLanceFire(),
+      onWardenOrb: (bx, by, ang) => {
+        mutationFx.spawnMageOrb(bx, by, ang, 255, true);
+        audio.playFire();
+      },
     };
 
     function syncHud(fpsValue, substeps) {
@@ -2072,22 +2440,24 @@ async function bootstrap() {
     });
 
     // v1.2.0 Commands (5) -> 36 total
-    dbg.registerCommand('synergies', 'synergies', 'List all 9 Duo Synergies & active status', ({}, { print }) => {
+    dbg.registerCommand('synergies', 'synergies', 'List all 15 Cross-Family Duos & active status', ({}, { print }) => {
       for (const id of SYNERGY_ORDER) {
         const s = SYNERGIES[id];
         const active = mutMgr.hasSynergy(id);
-        print(`${id.padEnd(20)} [${s.pair.join(' + ')}] ${active ? '[ACTIVE]' : ''}`, active ? 'ok' : 'info');
+        print(`${id.padEnd(20)} [${s.familyPair.join(' + ')}] ${active ? '[ACTIVE]' : ''}`, active ? 'ok' : 'info');
       }
     });
 
-    dbg.registerCommand('fuse', 'fuse <id>', 'Grant both mutations for Duo Synergy <id>', (args, { print }) => {
+    dbg.registerCommand('fuse', 'fuse <id>', 'Grant a pair of mutations for Duo Synergy <id>', (args, { print }) => {
       const id = (args[0] || '').toLowerCase();
       const s = SYNERGIES[id];
       if (!s) return print(`Unknown synergy. Valid: ${SYNERGY_ORDER.join(', ')}`, 'err');
-      grantMutationWithSynergy(s.pair[0]);
-      grantMutationWithSynergy(s.pair[1]);
+      const mA = MUTATIONS.find((m) => m.family === s.familyPair[0]);
+      const mB = MUTATIONS.find((m) => m.family === s.familyPair[1]);
+      if (mA) grantMutationWithSynergy(mA.id);
+      if (mB) grantMutationWithSynergy(mB.id);
       syncPlayerParryScale();
-      print(`Fused ${s.name} (${s.pair.join(' + ')})`, 'ok');
+      print(`Fused ${s.name} (${s.familyPair.join(' + ')})`, 'ok');
     });
 
     dbg.registerCommand('rerolls', 'rerolls <n>', 'Set banked Draft Rerolls (0-5)', (args, { print }) => {
@@ -2314,7 +2684,7 @@ async function bootstrap() {
       const roomDef = getRoomDef(currentRoomIndex, loopCount);
 
       // Pause cleanly during Debug Console, Options/Pause, Build Guide, or Draft
-      if (dbg.isOpen() || ui.isPauseOpen() || ui.isBuildOpen() || gameState === 'DRAFT') {
+      if (dbg.isOpen() || ui.isPauseOpen() || ui.isBuildOpen() || ui.isIndexOpen() || gameState === 'DRAFT') {
         dbg.renderHitboxes(player.state, bullet.state, enemies, allSegments, mutationFx, player.state.parryScale, boss.state);
         applyCameraTransform(0, 0);
         syncHud(null, 0);
@@ -2371,7 +2741,8 @@ async function bootstrap() {
           const dAngle = input.dashAngle !== null
             ? input.dashAngle
             : (Math.hypot(input.moveX, input.moveY) > 0.15 ? Math.atan2(input.moveY, input.moveX) : player.state.moveAngle);
-          if (player.startPhaseDash(dAngle, mutMgr.hasMutation('ricochet_blade'))) {
+          const dashCdMult = altarMgr.getActiveBonuses(rng.isDaily()).dashCdMult || 1.0;
+          if (player.startPhaseDash(dAngle, mutMgr.getLevel('blitz_opener') >= 3, dashCdMult)) {
             audio.playDash();
           }
         }
@@ -2517,8 +2888,13 @@ async function bootstrap() {
         stateTimer -= rawDt;
         if (stateTimer <= 0) {
           fx.setTargetTimeScale(1.0);
-          gameState = 'VICTORY';
-          stateTimer = 0.05;
+          if (loopCount === 1) {
+            ui.showBannerToast('ACT I CLEARED // ENTERING ACT II');
+            enterOverdriveLoop();
+          } else {
+            gameState = 'VICTORY';
+            stateTimer = 0.05;
+          }
         }
         applyCameraTransform(0, 0);
         syncHud(null, 0);
@@ -2554,13 +2930,10 @@ async function bootstrap() {
         music.setOverdrive(anyT2Plus || player.state.parryChain >= 3);
       }
 
-      const isChronoSlow = mutMgr.hasMutation('chrono_yank') && mutMgr.mutState.chronoActive;
       if (run.roomClearPending || gameState === 'ROOM_CLEAR') {
         fx.setTargetTimeScale(0.55 * debugSpeedMult);
       } else if (boss.state.active && boss.state.executeState === 'STAGGER_EXECUTE') {
         fx.setTargetTimeScale(0.45 * debugSpeedMult);
-      } else if (isChronoSlow) {
-        fx.setTargetTimeScale(0.56 * debugSpeedMult);
       } else {
         fx.setTargetTimeScale((dangerWarning ? SLOWMO_CONFIG.timeScale : 1.0) * debugSpeedMult);
       }
@@ -2584,6 +2957,13 @@ async function bootstrap() {
         player.triggerFireRecoil();
         audio.playFire();
         floorChalk.markAction('fire');
+        if (mutMgr.hasSynergy('coin_shotgun') && roomShardsPicked >= 3) {
+          const coins = Math.min(12, Math.floor(roomShardsPicked / 3));
+          for (let ci = 0; ci < coins; ci++) {
+            const spreadA = player.state.aimAngle + ((ci - (coins - 1) * 0.5) * 0.10);
+            mutationFx.spawnGlassShard(origin.x, origin.y, spreadA);
+          }
+        }
         hookBus.emit('onFire', buildHookCtx());
       }
 
@@ -2591,9 +2971,39 @@ async function bootstrap() {
         const dAngle = input.dashAngle !== null
           ? input.dashAngle
           : (Math.hypot(input.moveX, input.moveY) > 0.15 ? Math.atan2(input.moveY, input.moveX) : player.state.moveAngle);
-        if (player.startPhaseDash(dAngle, mutMgr.hasMutation('ricochet_blade'))) {
+        const blitzLv = mutMgr.getLevel('blitz_opener');
+        const hasGuillotine = mutMgr.hasSynergy('golden_guillotine') && player.state.parryChain >= 3;
+        const blitzCdMult = (blitzLv >= 1 && roomElapsedSec <= (blitzLv >= 2 ? 5.0 : 3.5)) ? 0.5 : 1.0;
+        const dashCdMult = (altarMgr.getActiveBonuses(rng.isDaily()).dashCdMult || 1.0) * blitzCdMult;
+        if (player.startPhaseDash(dAngle, blitzLv >= 3 || hasGuillotine, dashCdMult)) {
           audio.playDash();
           floorChalk.markAction('dash');
+          if (mutMgr.hasSynergy('detonator_rally') && player.state.parryChain >= 2) {
+            mutationFx.spawnPhantomMine?.(player.state.x, player.state.y, 72, false);
+          }
+          if (mutMgr.hasSynergy('phantom_duelist')) {
+            let bestE = null;
+            let bestD = 320;
+            for (const e of enemies) {
+              if (!e.alive || e.spawningTimer > 0) continue;
+              const d = Math.hypot(e.x - player.state.x, e.y - player.state.y);
+              if (d < bestD) { bestD = d; bestE = e; }
+            }
+            const nAng = bestE ? Math.atan2(bestE.y - player.state.y, bestE.x - player.state.x) : dAngle;
+            mutationFx.spawnPrismPhantom(player.state.x, player.state.y, nAng, true);
+            for (const sl of arena.getActiveSlits()) {
+              if (Math.hypot(player.state.x - sl.x, player.state.y - sl.y) <= 68) {
+                const dest = arena.getActiveSlits().find((o) => o.id === sl.pairId);
+                if (dest) {
+                  player.state.x = dest.x + dest.nx * 28;
+                  player.state.y = dest.y + dest.ny * 28;
+                  player.state.invulnTimer = Math.max(player.state.invulnTimer, 0.5);
+                  mutationFx.spawnShockRing(player.state.x, player.state.y, 110, 0x38BDF8);
+                  break;
+                }
+              }
+            }
+          }
         }
       }
 
@@ -2621,6 +3031,9 @@ async function bootstrap() {
       if (simDt > 0) {
         elapsed += simDt;
         runElapsedSec += simDt;
+        if (gameState === 'COMBAT') roomElapsedSec += simDt;
+        if (player.state.dashTimer > 0) postDashTimer = 0.45;
+        else postDashTimer = Math.max(0, postDashTimer - simDt);
 
         if (gameState === 'SPAWNING') {
           stateTimer -= simDt;
@@ -2646,8 +3059,9 @@ async function bootstrap() {
             player.state.wasGrappling = true;
             applyHeavySnapGrapple(player.state, activeStates[0], allSegments, simDt, getCrownDef('heavy').grappleSpeed || 540);
           } else {
+            const yankMult = altarMgr.getActiveBonuses(rng.isDaily()).yankSpeedMult || 1.0;
             for (const b of activeStates) {
-              if (b.active && !b.capturedBy) applyMagneticYank(b, player.state.x, player.state.y, simDt);
+              if (b.active && !b.capturedBy) applyMagneticYank(b, player.state.x, player.state.y, simDt, yankMult);
             }
           }
           hookBus.emit('onYank', buildHookCtx({ dt: simDt, rawDt, isYanking }));
@@ -2666,16 +3080,25 @@ async function bootstrap() {
           });
         }
 
-        if (player.state.dashTimer > 0 && mutMgr.hasMutation('ricochet_blade')) {
+        const hasGuillotineNow = mutMgr.hasSynergy('golden_guillotine') && player.state.parryChain >= 3;
+        if (player.state.dashTimer > 0 && (mutMgr.getLevel('blitz_opener') >= 3 || hasGuillotineNow)) {
           if (boss.state.active && boss.state.alive && Math.hypot(boss.state.x - player.state.x, boss.state.y - player.state.y) <= player.state.radius + boss.state.radius + 8) {
-            boss.applyPassiveChip('ricochet_blade', bossCallbacks, 0.30);
+            boss.applyPassiveChip('blitz_opener', bossCallbacks, 0.30);
+          }
+          if (hasGuillotineNow && mutationFx.mageOrbs) {
+            for (let mi = mutationFx.mageOrbs.length - 1; mi >= 0; mi--) {
+              const mo = mutationFx.mageOrbs[mi];
+              if (Math.hypot(mo.x - player.state.x, mo.y - player.state.y) <= player.state.radius + 18) {
+                mutationFx.mageOrbs.splice(mi, 1);
+              }
+            }
           }
           for (let j = 0; j < enemies.length; j++) {
             const e = enemies[j];
             if (!e.alive || e.spawningTimer > 0 || e.ramCooldown > 0) continue;
             if (Math.hypot(e.x - player.state.x, e.y - player.state.y) <= player.state.radius + e.radius + 6) {
               e.ramCooldown = 0.25;
-              if (e.type === 'AEGIS') {
+              if (e.type === 'AEGIS' && !hasGuillotineNow) {
                 const dx = e.x - player.state.x;
                 const dy = e.y - player.state.y;
                 const d = Math.hypot(dx, dy) || 1;
@@ -2684,7 +3107,11 @@ async function bootstrap() {
                 e.stunTimer = Math.max(e.stunTimer || 0, 0.4);
                 audio.playShieldClang();
               } else {
-                killEnemy(e, false);
+                killEnemy(e, e.type === 'AEGIS');
+                if (hasGuillotineNow) {
+                  player.state.dashCooldown = Math.max(0, player.state.dashCooldown - player.state.dashMaxCooldown * 0.5);
+                  spawnShardsBurst(e.x, e.y, 2, 0xF5B841);
+                }
               }
             }
           }
@@ -2693,8 +3120,8 @@ async function bootstrap() {
         const bloodlustMult = 1 + (mutMgr.mutState.bloodlustStacks || 0) * 0.10;
         let totalStepCount = 0;
         const orbitalsList = [];
-        const hasOrbitals = mutMgr.hasMutation('orbit_sentinel');
-        const hasSolar = mutMgr.hasSynergy('solar_juggernaut');
+        const hasOrbitals = mutMgr.hasMutation('hex_orbit') || mutMgr.hasSynergy('blood_contract');
+        const hasSolar = mutMgr.hasSynergy('detonator_rally') || mutMgr.hasSynergy('blood_contract');
         const twinLockedIds = new Set();
 
         function detonateKeg(keg) {
@@ -2702,8 +3129,16 @@ async function bootstrap() {
           keg.detonated = true;
           keg.armed = false;
           keg.fuseTimer = 0;
-          const blastR = 118;
+          const kAltar = altarMgr.getActiveBonuses(rng.isDaily());
+          const pyroSetMult = mutMgr.hasFamilyResonance('PYRO', 2) ? 1.2 : 1.0;
+          const flashLv = mutMgr.getLevel('flashpoint');
+          const flashMult = (flashLv >= 3 || (flashLv >= 2 && player.state.parryChain >= 2) || (flashLv >= 1 && player.state.parryChain >= 3)) ? 1.5 : 1.0;
+          const blastR = 118 * (kAltar.kegRadiusMult || 1.0) * pyroSetMult * flashMult;
+          if (kAltar.dampedFuseGrace > 0 && Math.hypot(player.state.x - keg.cx, player.state.y - keg.cy) <= blastR) {
+            player.state.invulnTimer = Math.max(player.state.invulnTimer, kAltar.dampedFuseGrace);
+          }
 
+          let kegKills = 0;
           for (let j = enemies.length - 1; j >= 0; j--) {
             const en = enemies[j];
             if (!en || !en.alive || en.spawningTimer > 0) continue;
@@ -2715,9 +3150,13 @@ async function bootstrap() {
                 en.stunTimer = Math.max(en.stunTimer || 0, 0.65);
                 sparks.spawnBurst(en.x, en.y, 0, -1, 10, COLORS.bronzeBevel, Math.PI * 2);
               } else {
+                kegKills += 1;
                 killEnemy(en, en.type === 'AEGIS');
               }
             }
+          }
+          if (kegKills > 0 && kAltar.kegKillExtraShard > 0) {
+            spawnShardsBurst(keg.cx, keg.cy, kegKills * kAltar.kegKillExtraShard, 0xF5B841);
           }
 
           if (boss.state.active && boss.state.alive) {
@@ -2726,16 +3165,39 @@ async function bootstrap() {
             }
           }
 
+          const chainRad = (kAltar.chainIgnitionRadius > 0 && player.state.parryChain >= 3)
+            ? kAltar.chainIgnitionRadius
+            : blastR;
           for (const other of arena.getActiveKegs()) {
             if (!other || other.detonated || other === keg) continue;
-            if (Math.hypot(other.cx - keg.cx, other.cy - keg.cy) <= blastR + (other.r || 16)) {
+            if (Math.hypot(other.cx - keg.cx, other.cy - keg.cy) <= chainRad + (other.r || 16)) {
               other.armed = true;
               other.fuseTimer = Math.min(other.fuseTimer > 0 ? other.fuseTimer : 0.08, 0.08);
             }
           }
 
+          if (mutMgr.hasSynergy('hellpress')) {
+            for (const en of enemies) {
+              if (!en || !en.alive || en.spawningTimer > 0) continue;
+              const dx = keg.cx - en.x;
+              const dy = keg.cy - en.y;
+              const d = Math.hypot(dx, dy) || 1;
+              if (d <= 220) {
+                en.x += (dx / d) * 52;
+                en.y += (dy / d) * 52;
+                en.shieldStripped = true;
+                en.shield = false;
+                if (en.type === 'CRUCIBLE') en.exposedTimer = Math.max(en.exposedTimer || 0, 2.0);
+              }
+            }
+          }
           arena.stampCraterScar(keg.cx, keg.cy, app.renderer);
           mutationFx.spawnShockRing(keg.cx, keg.cy, blastR, COLORS.tier3);
+          if (mutMgr.hasSynergy('cluster_bomb')) {
+            for (let gi = 0; gi < 6; gi++) {
+              mutationFx.spawnPrismPhantom(keg.cx, keg.cy, (gi / 6) * Math.PI * 2, true);
+            }
+          }
           sparks.spawnBurst(keg.cx, keg.cy, 0, -1, 20, COLORS.tier3, Math.PI * 2);
           fx.triggerKegBlast(keg.cx, keg.cy);
           audio.playKegBlast();
@@ -2781,16 +3243,43 @@ async function bootstrap() {
               : null;
 
             const isManualDashParry = player.state.dashParryWindow > 0;
+            const prevChain = player.state.parryChain;
             player.onParrySuccess(redirectAngle);
+            roomParryCount += 1;
+            const pAltar = altarMgr.getActiveBonuses(rng.isDaily());
+            if (pAltar.redlineCap && prevChain >= 8 && prevChain < 10) {
+              player.state.parryChain = prevChain + 1;
+              player.state.bestParryChain = Math.max(player.state.bestParryChain, player.state.parryChain);
+            }
+            if (pAltar.eternalRally && player.state.parryChain >= 5 && mutationFx.mageOrbs) {
+              const eRad = PARRY_CONFIG.catchRadius * player.state.parryScale * 1.35;
+              mutationFx.spawnShockRing(player.state.x, player.state.y, eRad, COLORS.coreAccent);
+              for (let mi = mutationFx.mageOrbs.length - 1; mi >= 0; mi--) {
+                const mo = mutationFx.mageOrbs[mi];
+                if (Math.hypot(mo.x - player.state.x, mo.y - player.state.y) <= eRad) {
+                  mutationFx.mageOrbs.splice(mi, 1);
+                }
+              }
+            }
+            if (pAltar.counterweight && roomParryCount % 3 === 0) {
+              player.state.dashCooldown = Math.max(0, player.state.dashCooldown - 0.4);
+              if (mutationFx.mageOrbs) {
+                const cRad = PARRY_CONFIG.catchRadius * player.state.parryScale;
+                for (let mi = mutationFx.mageOrbs.length - 1; mi >= 0; mi--) {
+                  const mo = mutationFx.mageOrbs[mi];
+                  if (Math.hypot(mo.x - player.state.x, mo.y - player.state.y) <= cRad) {
+                    mutationFx.mageOrbs.splice(mi, 1);
+                  }
+                }
+              }
+            }
             if (player.state.parryChain === 3) {
               ui.showBannerToast('COMBO x3 // SHIELD BREAK');
             } else if (player.state.parryChain === 5) {
-              ui.showBannerToast('COMBO x5 // +3 SHARDS');
-              spawnShardsBurst(player.state.x, player.state.y, 3, 0xF5B841);
+              ui.showBannerToast('COMBO x5 // +2 SHARDS');
+              spawnShardsBurst(player.state.x, player.state.y, 2, 0xF5B841);
             } else if (player.state.parryChain === 8) {
               ui.showBannerToast('COMBO x8 // MAX SURGE');
-            } else if (player.state.parryChain >= 2) {
-              spawnShardsBurst(player.state.x, player.state.y, 1, 0xF5B841);
             }
             if (isManualDashParry) {
               player.resetDashCooldown();
@@ -2822,6 +3311,37 @@ async function bootstrap() {
             } else {
               audio.playParry(newTier, player.state.parryChain);
             }
+            if (mutMgr.hasSynergy('railgun_parry')) {
+              const rail = castAimRay(b.x, b.y, redirectAngle, b.radius, allSegments);
+              const ex = rail ? rail.hitX : b.x + Math.cos(redirectAngle) * 700;
+              const ey = rail ? rail.hitY : b.y + Math.sin(redirectAngle) * 700;
+              mutationFx.spawnTetherWire(b.x, b.y, ex, ey);
+              sliceEnemiesAlongSegment(b.x, b.y, ex, ey, 22);
+              bCtrl.upgradeTier(3);
+              audio.playStaticArc?.();
+            }
+            if (mutMgr.hasSynergy('bullet_mirage')) {
+              const mirAngle = Math.PI - redirectAngle;
+              mutationFx.spawnPrismPhantom(b.x, b.y, mirAngle, true);
+            }
+            if (mutMgr.hasSynergy('coin_shotgun') && roomShardsPicked >= 3) {
+              const coins = Math.min(12, Math.floor(roomShardsPicked / 3));
+              for (let ci = 0; ci < coins; ci++) {
+                const spreadA = redirectAngle + ((ci - (coins - 1) * 0.5) * 0.10);
+                mutationFx.spawnGlassShard(b.x, b.y, spreadA);
+              }
+            }
+            if (mutMgr.hasSynergy('detonator_rally') && mutationFx.phantomMines) {
+              for (let mi = mutationFx.phantomMines.length - 1; mi >= 0; mi--) {
+                const m = mutationFx.phantomMines[mi];
+                mutationFx.spawnShockRing(m.x, m.y, 110, 0xFB7185);
+                for (let ei = enemies.length - 1; ei >= 0; ei--) {
+                  const e = enemies[ei];
+                  if (e && e.alive && Math.hypot(e.x - m.x, e.y - m.y) <= 110) killEnemy(e, false);
+                }
+                mutationFx.phantomMines.splice(mi, 1);
+              }
+            }
             hookBus.emit('onParry', buildHookCtx({ bullet: b, bulletCtrl: bCtrl, parrySuccess: true, newTier, redirectAngle }));
           }
 
@@ -2832,6 +3352,7 @@ async function bootstrap() {
             enemies,
             {
               comboShieldBreak: player.state.parryChain >= 3,
+              prismCdMult: altarMgr.getActiveBonuses(rng.isDaily()).prismCdMult || 1.0,
               gates: arena.getActiveGates(),
               slits: arena.getActiveSlits(),
               kegs: arena.getActiveKegs(),
@@ -2841,6 +3362,45 @@ async function bootstrap() {
                 sparks.spawnBurst(destSlit.x, destSlit.y, destSlit.nx, destSlit.ny, 10, COLORS.coreAccent, Math.PI * 2);
                 audio.playBlinkSwap();
                 handleStyleGain('trick_shot');
+                if (mutMgr.hasMutation('rift_overcharge') && b.tier < 3) {
+                  const roLv = mutMgr.getLevel('rift_overcharge');
+                  bCtrl.upgradeTier(roLv >= 3 ? 3 : b.tier + 1);
+                }
+                if (mutMgr.hasMutation('refraction_slit')) {
+                  const outA = Math.atan2(destSlit.ny, destSlit.nx);
+                  mutationFx.spawnGlassShard(destSlit.x, destSlit.y, outA + Math.PI * 0.5);
+                  mutationFx.spawnGlassShard(destSlit.x, destSlit.y, outA - Math.PI * 0.5);
+                }
+                if (mutMgr.hasMutation('rift_step')) {
+                  const rsLv = mutMgr.getLevel('rift_step');
+                  const refund = rsLv >= 3 ? 1.0 : (rsLv >= 2 ? 0.75 : 0.45);
+                  player.state.dashCooldown = Math.max(0, player.state.dashCooldown - player.state.dashMaxCooldown * refund);
+                }
+                if (mutMgr.hasSynergy('short_circuit')) {
+                  mutationFx.spawnTetherWire(srcSlit.x, srcSlit.y, destSlit.x, destSlit.y);
+                  for (const e of enemies) {
+                    if (!e.alive || e.spawningTimer > 0) continue;
+                    const dx = destSlit.x - e.x;
+                    const dy = destSlit.y - e.y;
+                    const d = Math.hypot(dx, dy) || 1;
+                    if (d <= 220) {
+                      e.x += (dx / d) * 48;
+                      e.y += (dy / d) * 48;
+                    }
+                  }
+                }
+                if (mutMgr.hasSynergy('hall_of_mirrors')) {
+                  const outA = Math.atan2(destSlit.ny, destSlit.nx);
+                  for (const sl of arena.getActiveSlits()) {
+                    mutationFx.spawnPrismPhantom(sl.x + sl.nx * 14, sl.y + sl.ny * 14, Math.atan2(sl.ny, sl.nx), true);
+                  }
+                  mutationFx.spawnGlassShard(destSlit.x, destSlit.y, outA);
+                }
+                if (!slitBonusUsedThisRoom && altarMgr.getActiveBonuses(rng.isDaily()).riftMomentum) {
+                  slitBonusUsedThisRoom = true;
+                  player.state.parryChain += 1;
+                  ui.showBannerToast('RIFT MOMENTUM // +1 CHAIN');
+                }
               },
               onKegDetonate: (keg) => detonateKeg(keg),
               onKegIgnite: (keg) => {
@@ -2888,6 +3448,18 @@ async function bootstrap() {
                 const pos = arena.shatterPillar(pillarId);
                 if (pos) {
                   handleStyleGain('trick_shot');
+                  const pilAltar = altarMgr.getActiveBonuses(rng.isDaily());
+                  if (pilAltar.mintPressShards > 0) {
+                    spawnShardsBurst(pos.cx, pos.cy, pilAltar.mintPressShards, 0xF5B841);
+                  }
+                  if (pilAltar.pillarCoverRank > 0 && mutationFx.mageOrbs) {
+                    for (let mi = mutationFx.mageOrbs.length - 1; mi >= 0; mi--) {
+                      const mo = mutationFx.mageOrbs[mi];
+                      if (Math.hypot(mo.x - pos.cx, mo.y - pos.cy) <= 150) {
+                        mutationFx.mageOrbs.splice(mi, 1);
+                      }
+                    }
+                  }
                   for (let k = 0; k < 6; k++) {
                     mutationFx.spawnGlassShard(pos.cx, pos.cy, (k / 6) * Math.PI * 2);
                   }
@@ -2931,6 +3503,55 @@ async function bootstrap() {
                 sparks.spawnBurst(wallX, wallY, seg.nx, seg.ny, b.tier === 3 ? 12 : 9, col);
                 fx.triggerWallBounce(seg.nx, seg.ny);
                 audio.playBounce(b.tier);
+                if (mutMgr.hasSynergy('tesla_cage')) {
+                  voltCagePts.push({ x: wallX, y: wallY });
+                  if (voltCagePts.length > 3) voltCagePts.shift();
+                  if (voltCagePts.length === 3) {
+                    const [p0, p1, p2] = voltCagePts;
+                    mutationFx.spawnTetherWire(p0.x, p0.y, p1.x, p1.y);
+                    mutationFx.spawnTetherWire(p1.x, p1.y, p2.x, p2.y);
+                    mutationFx.spawnTetherWire(p2.x, p2.y, p0.x, p0.y);
+                    const minX = Math.min(p0.x, p1.x, p2.x);
+                    const maxX = Math.max(p0.x, p1.x, p2.x);
+                    const minY = Math.min(p0.y, p1.y, p2.y);
+                    const maxY = Math.max(p0.y, p1.y, p2.y);
+                    for (let ei = enemies.length - 1; ei >= 0; ei--) {
+                      const e = enemies[ei];
+                      if (e && e.alive && e.x >= minX && e.x <= maxX && e.y >= minY && e.y <= maxY) {
+                        killEnemy(e, false);
+                      }
+                    }
+                  }
+                }
+                if (mutMgr.hasSynergy('thunderkeg')) {
+                  let nearE = null;
+                  let nearD = 180;
+                  for (const e of enemies) {
+                    if (!e.alive || e.spawningTimer > 0) continue;
+                    const d = Math.hypot(e.x - wallX, e.y - wallY);
+                    if (d < nearD) { nearD = d; nearE = e; }
+                  }
+                  if (nearE) {
+                    mutationFx.spawnArcLightning(wallX, wallY, nearE.x, nearE.y, '#FB923C');
+                    const kx = nearE.x;
+                    const ky = nearE.y;
+                    killEnemy(nearE, false);
+                    arena.addDynamicKeg({ id: `tk_${Date.now()}_${Math.random()}`, cx: kx, cy: ky, r: 16 });
+                    for (const k of arena.getActiveKegs()) {
+                      if (!k.detonated) { k.armed = true; k.fuseTimer = 0.08; }
+                    }
+                  }
+                }
+                if (mutMgr.hasSynergy('midas_circuit')) {
+                  const coinPts = inkShards.getPositions ? inkShards.getPositions() : [];
+                  for (const cp of coinPts) {
+                    mutationFx.spawnArcLightning(wallX, wallY, cp.x, cp.y, '#F5B841');
+                    for (let ei = enemies.length - 1; ei >= 0; ei--) {
+                      const e = enemies[ei];
+                      if (e && e.alive && Math.hypot(e.x - cp.x, e.y - cp.y) <= 95) killEnemy(e, false);
+                    }
+                  }
+                }
                 hookBus.emit('onBounce', buildHookCtx({
                   bullet: b,
                   bulletCtrl: bCtrl,
@@ -2957,6 +3578,27 @@ async function bootstrap() {
           );
           if (b.active) totalStepCount = Math.max(totalStepCount, substeps);
 
+          if (mutMgr.hasSynergy('blood_contract')) {
+            const bladeCount = Math.min(6, Math.floor(runInkShards / 25));
+            for (let k = 0; k < bladeCount; k++) {
+              const a = elapsed * 5.2 + (k * Math.PI * 2) / Math.max(1, bladeCount);
+              const bx = player.state.x + Math.cos(a) * 44;
+              const by = player.state.y + Math.sin(a) * 44;
+              orbitalsList.push({ x: bx, y: by, angle: a + Math.PI * 0.5 });
+              for (let j = enemies.length - 1; j >= 0; j--) {
+                const e = enemies[j];
+                if (e && e.alive && Math.hypot(e.x - bx, e.y - by) <= 14 + e.radius) {
+                  killEnemy(e, e.type === 'AEGIS');
+                }
+              }
+              if (mutationFx.mageOrbs) {
+                for (let mi = mutationFx.mageOrbs.length - 1; mi >= 0; mi--) {
+                  const mo = mutationFx.mageOrbs[mi];
+                  if (Math.hypot(mo.x - bx, mo.y - by) <= 16) mutationFx.mageOrbs.splice(mi, 1);
+                }
+              }
+            }
+          }
           if (hasOrbitals && b.active && !b.capturedBy) {
             const count = activeCtrls.length === 2 ? 1 : 2;
             const orbitR = hasSolar ? Math.min(42, 25 * b.radiusScale) : 25;
@@ -2966,7 +3608,7 @@ async function bootstrap() {
               const oy = b.y + Math.sin(a) * orbitR;
               orbitalsList.push({ x: ox, y: oy, angle: a + Math.PI * 0.5 });
               if (boss.state.active && boss.state.alive && Math.hypot(boss.state.x - ox, boss.state.y - oy) <= 10 + boss.state.radius) {
-                boss.applyPassiveChip('orbit_sentinel', bossCallbacks, 0.25);
+                boss.applyPassiveChip('hex_orbit', bossCallbacks, 0.25);
               }
               for (let j = 0; j < enemies.length; j++) {
                 const e = enemies[j];
@@ -2989,7 +3631,7 @@ async function bootstrap() {
           allSegments,
           enemies,
           {
-            hasShatterPrism: mutMgr.hasSynergy('shatter_prism'),
+            hasShatterPrism: mutMgr.hasFamilyResonance('PRISM', 4),
             hasTeslaFence: mutMgr.hasSynergy('tesla_fence'),
             hasSingularityMine: mutMgr.hasSynergy('singularity_mine'),
             isYanking,
@@ -3022,13 +3664,16 @@ async function bootstrap() {
             boss.confirmExecute(bossCallbacks);
           }
           if (!run.roomClearSafe && checkBossCleaveHit(boss.state, player.state)) {
-            applyPlayerDamage({ label: 'ARBITER CLEAVE', x: player.state.x, y: boss.state.cleaveY });
+            applyPlayerDamage({ label: boss.state.archetype === 'rift_warden' ? 'RIFT SHEAR' : 'ARBITER CLEAVE', x: player.state.x, y: boss.state.cleaveY });
           }
           if (!run.roomClearSafe && checkBossInkWaveHit(boss.state, player.state)) {
             applyPlayerDamage({ label: 'CRESCENT WAVE', x: player.state.x, y: player.state.y });
           }
           if (!run.roomClearSafe && checkBossChalkLineHit(boss.state, player.state)) {
-            applyPlayerDamage({ label: 'CHALK LINE', x: player.state.x, y: player.state.y });
+            applyPlayerDamage({ label: boss.state.archetype === 'rift_warden' ? 'SLIT GRID' : 'CHALK LINE', x: player.state.x, y: player.state.y });
+          }
+          if (!run.roomClearSafe && checkBossRiftTearHit(boss.state, player.state)) {
+            applyPlayerDamage({ label: 'RIFT TEAR', x: player.state.x, y: player.state.y });
           }
         }
 
@@ -3039,8 +3684,11 @@ async function bootstrap() {
             enemies.splice(i, 1);
             continue;
           }
+          const eAltar = altarMgr.getActiveBonuses(rng.isDaily());
           updateEnemyAI(e, enemies, player.state, bullet.state, allSegments, enemyDt, elapsed, {
             slits: arena.getActiveSlits(),
+            beamDampenerSec: eAltar.beamDampenerSec || 0,
+            crucibleWardSec: eAltar.crucibleWardSec || 0,
             onRiftBladeBlink: (entry, dest) => {
               sparks.spawnBurst(entry.x, entry.y, entry.nx, entry.ny, 10, 0x38BDF8, Math.PI * 2);
               sparks.spawnBurst(dest.x, dest.y, dest.nx, dest.ny, 10, COLORS.coreAccent, Math.PI * 2);
@@ -3225,7 +3873,13 @@ async function bootstrap() {
           bCtrl.updateVisuals(simDt, elapsed);
         }
         mutationFx.render(simDt, elapsed);
-        inkShards.update(simDt, player.state.x, player.state.y, elapsed, (val) => addInkShards(val));
+        const sAltar = altarMgr.getActiveBonuses(rng.isDaily());
+        const dashMag = (sAltar.shardPullRank >= 1 && player.state.dashTimer > 0) ? 2.0 : 1.0;
+        const magMult = (sAltar.shardMagnetMult || 1.0) * (sAltar.gildedStyle && getStyleSnapshot().rankIndex >= 3 ? 2.0 : 1.0) * dashMag;
+        if (sAltar.shardPullRank >= 2 && enemies.length > 0 && enemies.length < 3) {
+          inkShards.magnetAll();
+        }
+        inkShards.update(simDt, player.state.x, player.state.y, elapsed, (val) => addInkShards(val), 92 * magMult);
         arena.renderProps(simDt, elapsed);
         arena.updateWallFlashes(simDt);
         arena.updateWallRecoil(realDt);
@@ -3238,7 +3892,8 @@ async function bootstrap() {
         inputCtrl.state.mode === 'touch',
         realDt
       );
-      ui.updateStyleHud(updateStyleRank(realDt, gameState === 'COMBAT' && !run.roomClearSafe));
+      const styleDecayMult = altarMgr.getActiveBonuses(rng.isDaily()).styleDecayMult || 1.0;
+      ui.updateStyleHud(updateStyleRank(realDt, gameState === 'COMBAT' && !run.roomClearSafe, styleDecayMult));
 
       // Single Source of Truth for Wave Advance & Room Clear (immune to hitStop / timeScale)
       if (gameState === 'COMBAT' && roomDef && !roomDef.isBoss && roomHasSpawned) {

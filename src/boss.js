@@ -8,6 +8,16 @@ const FLANK_ANCHORS = [
   { x: 180, y: 275 },
   { x: 360, y: 275 },
 ];
+const WARDEN_RIFT_NODES = [
+  { x: 96, y: 215 },
+  { x: 444, y: 215 },
+  { x: 165, y: 150 },
+  { x: 375, y: 150 },
+];
+const WARDEN_SLITS = [
+  { x: 22, y: 460, exitX: 518, exitY: 460 },
+  { x: 518, y: 460, exitX: 22, exitY: 460 },
+];
 
 export function createArbiterBoss(rig) {
   let rng = Math.random;
@@ -46,6 +56,12 @@ export function createArbiterBoss(rig) {
     guardStaggerTimer: 0,
     bankTelegraphTimer: 0,
     bankTelegraphPts: null,
+    bankTelegraphIsCyan: false,
+    // Rift Warden (Act II Room 20) state
+    riftTears: [],
+    riftTearTimer: 1.9,
+    riftOrbTimer: 3.2,
+    riftNodeIdx: 0,
     pendingBankAngle: 0,
     pendingBankSpeed: 740,
     feintTimer: 0,
@@ -111,6 +127,11 @@ export function createArbiterBoss(rig) {
     boss.guardStaggerTimer = 0;
     boss.bankTelegraphTimer = 0;
     boss.bankTelegraphPts = null;
+    boss.bankTelegraphIsCyan = false;
+    boss.riftTears = [];
+    boss.riftTearTimer = 1.9;
+    boss.riftOrbTimer = 3.2;
+    boss.riftNodeIdx = 0;
     boss.feintTimer = 0;
     boss.feintUsedThisRally = false;
     boss.feintBulletCtrl = null;
@@ -133,6 +154,7 @@ export function createArbiterBoss(rig) {
     boss.executeState = 'NONE';
     boss.inkWaves = [];
     boss.chalkLines = [];
+    boss.riftTears = [];
     rig.reset();
   }
 
@@ -149,7 +171,7 @@ export function createArbiterBoss(rig) {
     boss.guardStaggerTimer = 0;
     boss.executeState = 'NONE';
     boss.executeTimer = 0;
-    if (boss.phase === 2 && !boss.reflectorsDeployed) {
+    if (boss.phase === 2 && boss.archetype !== 'rift_warden' && !boss.reflectorsDeployed) {
       boss.reflectorWarningTimer = BOSS_CONFIG.reflectorWarningDuration;
       callbacks?.onReflectorWarning?.();
     }
@@ -170,8 +192,10 @@ export function createArbiterBoss(rig) {
   }
 
   function tryBlinkPhase3(player, callbacks) {
+    const isWarden = boss.archetype === 'rift_warden';
     boss.returnsSinceBlink += 1;
-    if (boss.phase < 3 || boss.blinkCooldown > 0 || boss.returnsSinceBlink < 2) return;
+    const needed = isWarden ? 1 : 2;
+    if (boss.phase < 3 || boss.blinkCooldown > 0 || boss.returnsSinceBlink < needed) return;
 
     const oldX = boss.x;
     const oldY = boss.y;
@@ -182,7 +206,7 @@ export function createArbiterBoss(rig) {
         rig.spawnBlinkGhost(oldX, oldY);
         boss.x = nx;
         boss.y = ny;
-        boss.blinkCooldown = BOSS_CONFIG.blinkCooldown;
+        boss.blinkCooldown = isWarden ? 0.65 : BOSS_CONFIG.blinkCooldown;
         boss.returnsSinceBlink = 0;
         callbacks?.onBlink?.();
         return true;
@@ -209,16 +233,39 @@ export function createArbiterBoss(rig) {
   }
 
   function executeBossReturn(bulletCtrl, player, allSegments, callbacks) {
+    const isWarden = boss.archetype === 'rift_warden';
     const speed = computeReturnSpeed();
     const directAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
 
-    // Phase 2 Banked Return (~55% chance)
-    if (boss.phase >= 2 && rng() < 0.55) {
+    // Rift Warden Phase 2+: Slit-Aimed Warp Return (~60% chance)
+    if (isWarden && boss.phase >= 2 && rng() < 0.60) {
+      const slit = player.x < ARENA_WIDTH * 0.5 ? WARDEN_SLITS[1] : WARDEN_SLITS[0];
+      const slitAngle = Math.atan2(slit.y - boss.y, slit.x - boss.x);
+      boss.bankTelegraphTimer = BOSS_CONFIG.bankTelegraphDuration;
+      boss.bankTelegraphIsCyan = true;
+      boss.bankTelegraphPts = {
+        x0: boss.x,
+        y0: boss.y,
+        x1: slit.x,
+        y1: slit.y,
+        x2: slit.exitX + Math.cos(slitAngle) * 140,
+        y2: slit.exitY + Math.sin(slitAngle) * 140,
+      };
+      callbacks?.onBankTick?.();
+      bulletCtrl.redirectHostile(slitAngle, speed);
+      rig.triggerSlash(slitAngle);
+      tryBlinkPhase3(player, callbacks);
+      return;
+    }
+
+    // Arbiter Phase 2 Banked Return (~55% chance)
+    if (!isWarden && boss.phase >= 2 && rng() < 0.55) {
       const sideSign = player.x < ARENA_WIDTH * 0.5 ? 1 : -1;
       const bankAngle = directAngle + sideSign * (0.48 + rng() * 0.25);
       const ray = castAimRay(boss.x, boss.y, bankAngle, bulletCtrl.state.radius, allSegments);
       if (ray) {
         boss.bankTelegraphTimer = BOSS_CONFIG.bankTelegraphDuration;
+        boss.bankTelegraphIsCyan = false;
         boss.bankTelegraphPts = {
           x0: ray.startX,
           y0: ray.startY,
@@ -255,14 +302,20 @@ export function createArbiterBoss(rig) {
     boss.stallFireTimer = 0;
     boss.stallRallyTimer = 0;
 
-    // Phase 2 Directional Guard (±62° = 1.082 rad)
+    const isWarden = boss.archetype === 'rift_warden';
+
+    // Phase 2 Guard: Arbiter ±62° bronze arc vs Rift Warden dual orbiting ±42° Rift-Gate shields
     if (boss.phase === 2 && boss.guardStaggerTimer <= 0) {
       const hitFromAngle = Math.atan2(b.y - boss.y, b.x - boss.x);
-      const diff = Math.abs(Math.atan2(Math.sin(hitFromAngle - boss.guardAngle), Math.cos(hitFromAngle - boss.guardAngle)));
-      if (diff <= 1.082) {
-        const breaksGuard = (b.crownId === 'heavy' && b.tier >= 2) || b.isDashParried;
+      const diff1 = Math.abs(Math.atan2(Math.sin(hitFromAngle - boss.guardAngle), Math.cos(hitFromAngle - boss.guardAngle)));
+      const diff2 = isWarden
+        ? Math.abs(Math.atan2(Math.sin(hitFromAngle - (boss.guardAngle + Math.PI)), Math.cos(hitFromAngle - (boss.guardAngle + Math.PI))))
+        : Infinity;
+      const hitShield = isWarden ? (diff1 <= 0.73 || diff2 <= 0.73) : (diff1 <= 1.082);
+      if (hitShield) {
+        const breaksGuard = (b.crownId === 'heavy' && b.tier >= 2) || b.isDashParried || (isWarden && b.bouncesSinceParry >= 1);
         if (breaksGuard) {
-          boss.guardStaggerTimer = 0.6;
+          boss.guardStaggerTimer = 0.65;
           rig.triggerArmorFlash();
         } else {
           boss.posture = Math.max(0.25, boss.posture - 0.15);
@@ -317,9 +370,9 @@ export function createArbiterBoss(rig) {
     rig.triggerArmorFlash();
     callbacks?.onBossParry?.(boss.x, boss.y, boss.rallyCount);
 
-    // Phase 3 Blink-Volley Bullet Hijack (~45% chance when rallyCount >= 1)
-    if (boss.phase === 3 && rng() < 0.45 && tryBlinkPhase3(player, callbacks)) {
-      boss.blinkVolleyTimer = 0.42;
+    // Phase 3 Blink-Volley Bullet Hijack (~45% Arbiter / ~55% Rift Warden)
+    if (boss.phase === 3 && rng() < (isWarden ? 0.55 : 0.45) && tryBlinkPhase3(player, callbacks)) {
+      boss.blinkVolleyTimer = isWarden ? 0.38 : 0.42;
       boss.blinkVolleyBulletCtrl = bulletCtrl;
       boss.blinkVolleySpeed = Math.max(880, computeReturnSpeed());
       boss.blinkVolleyAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
@@ -395,13 +448,18 @@ export function createArbiterBoss(rig) {
       return;
     }
 
-    // Phase 2 Guard Angle tracking (1.75 rad/s)
+    // Phase 2 Guard Angle tracking (Arbiter tracks bullet; Rift Warden spins dual shields)
+    const isWarden = boss.archetype === 'rift_warden';
     if (boss.phase === 2 && boss.guardStaggerTimer <= 0) {
-      const targetLook = bulletCtrl.state.active
-        ? Math.atan2(bulletCtrl.state.y - boss.y, bulletCtrl.state.x - boss.x)
-        : Math.atan2(player.y - boss.y, player.x - boss.x);
-      const gDiff = Math.atan2(Math.sin(targetLook - boss.guardAngle), Math.cos(targetLook - boss.guardAngle));
-      boss.guardAngle += Math.sign(gDiff) * Math.min(Math.abs(gDiff), 1.75 * dt);
+      if (isWarden) {
+        boss.guardAngle += 2.1 * dt;
+      } else {
+        const targetLook = bulletCtrl.state.active
+          ? Math.atan2(bulletCtrl.state.y - boss.y, bulletCtrl.state.x - boss.x)
+          : Math.atan2(player.y - boss.y, player.x - boss.x);
+        const gDiff = Math.atan2(Math.sin(targetLook - boss.guardAngle), Math.cos(targetLook - boss.guardAngle));
+        boss.guardAngle += Math.sign(gDiff) * Math.min(Math.abs(gDiff), 1.75 * dt);
+      }
     }
 
     // Phase 2 Reflector warning -> deploy
@@ -442,21 +500,33 @@ export function createArbiterBoss(rig) {
       }
     }
 
-    // Phase 1 Flank Anchors vs Phase 2/3 Horizontal Glide
+    // Phase 1 Movement: Arbiter glides between flank anchors; Rift Warden blinks between Rift Nodes
     if (boss.phase === 1) {
       boss.flankTimer -= dt;
-      if (boss.flankTimer <= 0) {
-        boss.flankTimer = 1.8;
-        boss.flankIndex = (boss.flankIndex + 1 + Math.floor(rng() * 2)) % FLANK_ANCHORS.length;
-      }
-      const anchor = FLANK_ANCHORS[boss.flankIndex];
-      const adx = anchor.x - boss.x;
-      const ady = anchor.y - boss.y;
-      const adist = Math.hypot(adx, ady);
-      if (adist > 4) {
-        const glide = Math.min(adist, 145 * dt);
-        boss.x += (adx / adist) * glide;
-        boss.y += (ady / adist) * glide;
+      if (isWarden) {
+        if (boss.flankTimer <= 0) {
+          boss.flankTimer = 2.15;
+          rig.spawnBlinkGhost(boss.x, boss.y);
+          boss.riftNodeIdx = (boss.riftNodeIdx + 1 + Math.floor(rng() * 2)) % WARDEN_RIFT_NODES.length;
+          const node = WARDEN_RIFT_NODES[boss.riftNodeIdx];
+          boss.x = node.x;
+          boss.y = node.y;
+          callbacks?.onBlink?.();
+        }
+      } else {
+        if (boss.flankTimer <= 0) {
+          boss.flankTimer = 1.8;
+          boss.flankIndex = (boss.flankIndex + 1 + Math.floor(rng() * 2)) % FLANK_ANCHORS.length;
+        }
+        const anchor = FLANK_ANCHORS[boss.flankIndex];
+        const adx = anchor.x - boss.x;
+        const ady = anchor.y - boss.y;
+        const adist = Math.hypot(adx, ady);
+        if (adist > 4) {
+          const glide = Math.min(adist, 145 * dt);
+          boss.x += (adx / adist) * glide;
+          boss.y += (ady / adist) * glide;
+        }
       }
     } else {
       const speedMult = boss.phase === 3 ? 1.35 : 1.15;
@@ -471,60 +541,101 @@ export function createArbiterBoss(rig) {
       }
     }
 
-    // Phase 1+ Crescent Ink Wave (0.55s windup -> 130px wide wave @ 340 px/s)
-    if (boss.waveWindupTimer > 0) {
-      boss.waveWindupTimer = Math.max(0, boss.waveWindupTimer - dt);
-      if (boss.waveWindupTimer === 0) {
-        boss.inkWaves.push({
-          x: boss.x,
-          y: boss.y,
-          angle: boss.waveAimAngle,
-          vx: Math.cos(boss.waveAimAngle) * 340,
-          vy: Math.sin(boss.waveAimAngle) * 340,
-          halfWidth: 65,
-          life: 2.6,
-        });
+    // Rift Warden: Paired Rift Tears (Ph1+) & Void Orbs (Ph2+) | Arbiter: Crescent Ink Waves
+    if (isWarden) {
+      boss.riftTearTimer -= dt;
+      if (boss.riftTearTimer <= 0) {
+        boss.riftTearTimer = boss.phase === 1 ? 2.25 : 2.75;
+        const horizontal = rng() < 0.5;
+        if (horizontal) {
+          const ty = Math.max(360, Math.min(890, player.y + (rng() - 0.5) * 44));
+          boss.riftTears.push({ x1: 22, y1: ty, x2: ARENA_WIDTH - 22, y2: ty, timer: 0.68, state: 'warn' });
+        } else {
+          const tx = Math.max(48, Math.min(ARENA_WIDTH - 48, player.x + (rng() - 0.5) * 36));
+          boss.riftTears.push({ x1: tx, y1: 110, x2: tx, y2: ARENA_HEIGHT - 26, timer: 0.68, state: 'warn' });
+        }
+        callbacks?.onCleaveWindup?.();
+      }
+      for (let i = boss.riftTears.length - 1; i >= 0; i--) {
+        const rt = boss.riftTears[i];
+        rt.timer -= dt;
+        if (rt.state === 'warn' && rt.timer <= 0) {
+          rt.state = 'fire';
+          rt.timer = 0.16;
+          callbacks?.onChalkLineFire?.(rt);
+        } else if (rt.state === 'fire' && rt.timer <= 0) {
+          boss.riftTears.splice(i, 1);
+        }
+      }
+      if (boss.phase >= 2) {
+        boss.riftOrbTimer -= dt;
+        if (boss.riftOrbTimer <= 0) {
+          boss.riftOrbTimer = boss.phase === 3 ? 3.1 : 3.7;
+          const baseAng = Math.atan2(player.y - boss.y, player.x - boss.x);
+          callbacks?.onWardenOrb?.(boss.x, boss.y, baseAng - 0.28);
+          callbacks?.onWardenOrb?.(boss.x, boss.y, baseAng + 0.28);
+        }
       }
     } else {
-      boss.waveTimer -= dt;
-      if (boss.waveTimer <= 0) {
-        boss.waveTimer = boss.archetype === 'rift_warden'
-          ? (boss.phase === 1 ? 1.9 : 2.5)
-          : (boss.phase === 1 ? 2.6 : 3.4);
-        boss.waveWindupTimer = 0.55;
-        boss.waveAimAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
+      if (boss.waveWindupTimer > 0) {
+        boss.waveWindupTimer = Math.max(0, boss.waveWindupTimer - dt);
+        if (boss.waveWindupTimer === 0) {
+          boss.inkWaves.push({
+            x: boss.x,
+            y: boss.y,
+            angle: boss.waveAimAngle,
+            vx: Math.cos(boss.waveAimAngle) * 340,
+            vy: Math.sin(boss.waveAimAngle) * 340,
+            halfWidth: 65,
+            life: 2.6,
+          });
+        }
+      } else {
+        boss.waveTimer -= dt;
+        if (boss.waveTimer <= 0) {
+          boss.waveTimer = boss.phase === 1 ? 2.6 : 3.4;
+          boss.waveWindupTimer = 0.55;
+          boss.waveAimAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
+        }
       }
-    }
-    for (let i = boss.inkWaves.length - 1; i >= 0; i--) {
-      const w = boss.inkWaves[i];
-      w.x += w.vx * dt;
-      w.y += w.vy * dt;
-      w.life -= dt;
-      if (w.life <= 0 || w.y > ARENA_HEIGHT + 40 || w.x < -40 || w.x > ARENA_WIDTH + 40) {
-        boss.inkWaves.splice(i, 1);
+      for (let i = boss.inkWaves.length - 1; i >= 0; i--) {
+        const w = boss.inkWaves[i];
+        w.x += w.vx * dt;
+        w.y += w.vy * dt;
+        w.life -= dt;
+        if (w.life <= 0 || w.y > ARENA_HEIGHT + 40 || w.x < -40 || w.x > ARENA_WIDTH + 40) {
+          boss.inkWaves.splice(i, 1);
+        }
       }
     }
 
-    // Phase 3 Chalk Execution Lines (2 crisscrossing 0.85s lines -> 0.16s lethal slash)
+    // Phase 3: Arbiter Chalk X-Lines vs Rift Warden Orthogonal Slit-Collapse Grid
     if (boss.phase === 3) {
       boss.chalkTimer -= dt;
       if (boss.chalkTimer <= 0 && boss.chalkLines.length === 0) {
-        boss.chalkTimer = 3.8;
+        boss.chalkTimer = isWarden ? 3.5 : 3.8;
         const px = player.x;
         const py = player.y;
-        const baseA = (rng() - 0.5) * 0.6;
-        for (const offsetA of [baseA - 0.65, baseA + 0.65]) {
-          const cos = Math.cos(offsetA);
-          const sin = Math.sin(offsetA);
-          boss.chalkLines.push({
-            x1: px - cos * 380,
-            y1: py - sin * 380,
-            x2: px + cos * 380,
-            y2: py + sin * 380,
-            timer: 0.85,
-            state: 'warn', // warn | fire
-            scarred: false,
-          });
+        if (isWarden) {
+          boss.chalkLines.push(
+            { x1: 22, y1: py, x2: ARENA_WIDTH - 22, y2: py, timer: 0.90, state: 'warn', scarred: false, isRiftGrid: true },
+            { x1: px, y1: 110, x2: px, y2: ARENA_HEIGHT - 26, timer: 0.90, state: 'warn', scarred: false, isRiftGrid: true }
+          );
+        } else {
+          const baseA = (rng() - 0.5) * 0.6;
+          for (const offsetA of [baseA - 0.65, baseA + 0.65]) {
+            const cos = Math.cos(offsetA);
+            const sin = Math.sin(offsetA);
+            boss.chalkLines.push({
+              x1: px - cos * 380,
+              y1: py - sin * 380,
+              x2: px + cos * 380,
+              y2: py + sin * 380,
+              timer: 0.85,
+              state: 'warn', // warn | fire
+              scarred: false,
+            });
+          }
         }
       }
     }

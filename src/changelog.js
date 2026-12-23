@@ -1,16 +1,101 @@
-export const CURRENT_VERSION = 'v2.0.0';
+export const CURRENT_VERSION = 'v2.6.0';
 
 export const PATCH_NOTES = [
+  {
+    version: 'v2.6.0',
+    title: '15 OVERHAULED SYNERGIES, PAIRWISE DUOS & THE INDEX',
+    tag: 'SYNERGIES // INDEX',
+    changes: [
+      'Overhauled all 15 Cross-Family Synergies into room-warping payoffs: Tesla Cage, Thunderkeg, Railgun Parry, Midas Circuit, Short Circuit, Cluster Bomb, Bullet Mirage, Coin Shotgun, Hall of Mirrors, Detonator Rally, Shrapnel Pinata, Hellpress, Golden Guillotine, Phantom Duelist, and Blood Contract.',
+      'Pairwise Duo Progression: Pick 1+2 unlocks Combo #1, Pick 3+4 unlocks Combo #2, Pick 5+6 unlocks Combo #3, and so on.',
+      'Added THE INDEX (Title Screen, Draft ? INDEX, Pause Menu, or [TAB] mid-run) with 4 tabs: THIS RUN (Family pips & 1-AWAY tracker), MUTATIONS (60) with Family filter & search, SYNERGIES (15) with recipe status, and FAMILIES & GLOSSARY.',
+    ],
+  },
+  {
+    version: 'v2.5.0',
+    title: '60 MUTATIONS, 6 INK FAMILIES & 15 CROSS-FAMILY DUOS',
+    tag: 'BUILD // OVERHAUL',
+    changes: [
+      'Rebuilt the mutation pool into 6 Ink Families (10 mutations each = 60 total): VOLT, PRISM, PYRO, TEMPO, GREED, and HEX, each scaling Lv.1 -> Lv.2 -> Lv.3.',
+      'Added Family Resonance (2 / 4 Set Bonuses) so stacking mutations in a Family triggers automatic passive set power.',
+      'Expanded Duo Synergies from 9 to 15 Cross-Family Duos—one for every possible pair of Ink Families (Tesla Fence, Arc Barrel, Flash Step, Gold Conductor, Rift Coil, Glass Grenade, Mirror Parry, Diamond Dust, Folded Shatter, Ignition Rally, Blood Tax, Ashen Curse, High Roller, Blink Duelist, Forged Credit).',
+      'Added Smart 3-Slot Draft weighting (Slot 1 Core/Upgrade, Slot 2 Duo Closer, Slot 3 Wildcard/Overprint) and Family Resonance display inside the Build Modal.',
+    ],
+  },
+  {
+    version: 'v2.4.1',
+    title: 'SEAMLESS ACT I → ACT II TRANSITION & CACHE SYNC',
+    tag: 'FIX // BOSS',
+    changes: [
+      'Beating Room 10 (The Arbiter) now flows straight into Room 11 (Act II) without interrupting the run with a Victory/Reset prompt.',
+      'Victory screen now triggers after defeating The Rift Warden in Room 20.',
+      'Added ?v=2.4.1 cache-busting to boss, physics, and arena ES module imports so Room 20 always loads The Rift Warden cleanly.',
+    ],
+  },
+  {
+    version: 'v2.4.0',
+    title: 'THE RIFT WARDEN — ROOM 20 BOSS REHAUL',
+    tag: 'BOSS // ACT II',
+    changes: [
+      'Overhauled The Rift Warden (Room 20) into a distinct 3-phase Act II Sovereign with its own cyan Rift-Halo, cut-in banner, and Dual Split Prism sanctum.',
+      'Phase 1: Teleports between 4 Rift-Anchors and slices the arena with Paired Rift Tears (horizontal & vertical cyan beams).',
+      'Phase 2: Deploys Dual Orbiting Rift-Gate Shields (pierced by Bank Shots, Dash-Parry, or Heavy Tier 2+), aims Slit-Warp Returns through the Wall-Warp Slits, and fires paired Void Orbs.',
+      'Phase 3: Rapid-blinks on every return with 55% Slit-Volley Hijack and casts orthogonal Slit-Collapse Grids.',
+    ],
+  },
+  {
+    version: 'v2.3.0',
+    title: '101-PLATE FRACTURED MONOLITH & MASTERWORK CAPSTONES',
+    tag: 'ALTAR // 100 SHARDS',
+    changes: [
+      'Completed The Fractured Monolith at 101 total plates (100 carvable shards + Central Crown Plate) with Ring 4 Sector Keystones (#51–#90), 5 Outer Canyon Bridges (#91–#95), and 5 Ring 5 Capstones (#96–#100).',
+      'Added Ring 5 Capstones: Obsidian Binding, Eternal Rally, Master Edition (LV.4 // MASTERWORK mutation forging), Open Vault (0◆ ON THE HOUSE market pedestal), and Crown Edition (+20% Crown Shards & MONOLITH GOLD Print Palette).',
+      'Added Redline Cap (COMBO x10 // OVERDRIVE), Triple Sight (3-Door branching), Compound Ink, Boss Jackpot, Cleanse Seal, Tourniquet, Pillar Cover, Beam Dampener, Crucible Ward, and Double Guard.',
+      'Updated Monolith pan/zoom bounds (0.30x–1.95x), compass rings, and LOD thresholds for crisp overview & close-up carving across all 101 plates.',
+    ],
+  },
+  {
+    version: 'v2.2.0',
+    title: '50-SHARD FRACTURED MONOLITH & CANYON KEYSTONES',
+    tag: 'ALTAR // EXPANSION',
+    changes: [
+      'Scaled The Fractured Monolith from 15 to 50 tessellated shards across Rings 1–3.',
+      'Added 25 Ring 2 shards + 5 Ring 3 Sector Keystones (Dry Ink, Stubborn Clay, Quick Recall, Rift Momentum, Synergy Sight, Press Proof, Haggler Stamp, Black-Ink Credit, Trick Ledger, Master Plate & more).',
+      'Added 5 Fault-Line Canyon Keystones (#46–#50: Counterweight, Overclocked Vault, Contraband Pass, Gilded Style, Cold Poise) requiring both neighboring sectors carved.',
+      'Wired all 35 new shards into Act II recovery, Kegs, Split Prisms, Wall-Warp Slits, Black Market pricing, Draft weighting & Style Rank.',
+    ],
+  },
+  {
+    version: 'v2.1.1',
+    title: 'ALTAR AFFORDABLE HIGHLIGHTS & RESET TREE',
+    tag: 'POLISH // ALTAR',
+    changes: [
+      'Fractured Monolith now pulses highlights strictly on shards you can actually afford/upgrade.',
+      'Replaced the Altar ON/OFF toggle with a 100% refund RESET TREE button to respec Crown Shards anytime.',
+    ],
+  },
+  {
+    version: 'v2.1.0',
+    title: 'FRACTURED MONOLITH ALTAR, LEVEL GUIDE & ECONOMY BALANCE',
+    tag: 'REWORK // ALTAR',
+    changes: [
+      'The Ink Altar — Fractured Monolith: 16 shared-vertex bevel-cut shards arranged as a 3-Spire Crown across 5 Tectonic Sectors with Fog-of-War shroud, color-shifting Rank 1/2/Max engraving, kintsugi veins, pan/zoom LOD, vernier rulers & bottom Chisel Tray.',
+      'Expanded Altar to 15 upgrades (adding Ashen Vessel, Hair Trigger, Razor Ring, Blood Spark, Chalk Compass, Pocket Mint, Lodestone, Zine Poise & Monolith Seal).',
+      'Clean Arena HUD & Level Guide: removed floating mutation badges, decluttered top bar, and added MUT N / GUIDE modal showing LV.1 / LV.2 / LV.3 breakdowns.',
+      'Combo Combat Surge: x3+ Parry Chain pierces Aegis/Bulwark shields, boosts bullet speed (+6%/stack), and drops bonus Ink Shards.',
+      'Black Market & Economy Rebalance: moved Black Market strictly pre-Boss (R08 & R18) with 3 bell rerolls (4 with VIP Market) and tuned Ink Shard drops.',
+    ],
+  },
   {
     version: 'v2.0.0',
     title: 'ROGUELITE LOOP: DOORS, BLACK MARKET, LEVELS & INK ALTAR',
     tag: 'MAJOR // V2.0',
     changes: [
       'Pick Your Next Door: 2 glowing top-wall chalk doorways (Mutation Cyan, Vault Crimson, Shrine Bone) open after clears—dash or walk right through.',
-      'Mid-Run Black Market (R04, R08, R14, R18): Spend physical Ink Shards on 3–4 chalk pedestals (Patch Up / Gilded Guard, Forge Upgrade, Contraband, VIP Dice) and shoot the brass bell to reroll stock.',
+      'Mid-Run Black Market (R08, R18 — pre-Boss): Spend physical Ink Shards on 3–4 chalk pedestals (Patch Up / Gilded Guard, Forge Upgrade, Contraband, VIP Dice) with 3 bell rerolls (4 with VIP Market).',
       'Physical Ink Shards burst from enemies & A/S/CROWN Style Ranks and magnet-snap into you on room clear.',
       'Build Ramping: Start every Act with 2+ Draft Rerolls and level owned mutations Lv.1 -> Lv.2 -> Lv.3 (Static Arc chains lightning & leaves live wires; Overclocked Ring stuns & resets Phase Dash on Parry!).',
-      'The Ink Altar: Bank permanent Crown Shards every run and spend them off Title on Extra Vitality, Loaded Dice, Blood Dividend, Head Start & VIP Market (with Altar ON/OFF toggle).',
+      'The Ink Altar (Fractured Monolith): 15 tessellated bevel-cut shards across 5 Tectonic Sectors (Bone, Crimson, Cyan, Ochre, Ash) + Fault-Line Keystones, pan/wheel-zoom woodcut LOD, 5 engraving states (Raw Slate -> Cross-Hatched + Kintsugi veins), and bottom Chisel Tray (incl. misc upgrades: Ashen Vessel, Blood Spark, Chalk Compass, Pocket Mint, Lodestone, Zine Poise).',
       'Added 4 Debug Console commands: shards, crownshards, market, door (54 total commands).',
     ],
   },

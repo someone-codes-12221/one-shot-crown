@@ -1,4 +1,4 @@
-const CACHE_NAME = 'oneshot-crown-v2.0.0d';
+const CACHE_NAME = 'oneshot-crown-v2.6.0';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -8,7 +8,9 @@ const PRECACHE_URLS = [
   './src/styleRank.js',
   './src/changelog.js',
   './src/altar.js',
+  './src/altarCanvas.js',
   './src/doors.js',
+  './src/families.js',
 ];
 
 self.addEventListener('install', (event) => {

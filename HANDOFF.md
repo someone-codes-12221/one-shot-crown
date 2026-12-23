@@ -1,15 +1,15 @@
-# ONE-SHOT CROWN — Handoff (`v2.0.0`)
+# ONE-SHOT CROWN — Handoff (`v2.6.0`)
 
 ## Current State
-- **Version:** `v2.0.0 (2-Door Branching, Black Market, Mutation Leveling & The Ink Altar)`
+- **Version:** `v2.6.0 (15 Overhauled Synergies, Pairwise Duos & THE INDEX)`
 - **Branch:** `main` (**manual-only deploy rule**: do NOT run `git push` or deploy unless explicitly authorized; **patch-notes rule**: every future version bump MUST prepend its changes to `src/changelog.js` and update `CURRENT_VERSION`).
 - **Verified:** Local `v2.0.0` — kept uncommitted/unpushed until user approves deploy. All 54 Debug Console commands preserved (`shards`, `crownshards`, `market`, `door`).
 
 ## Key Updates in `v2.0.0`
 - **Pick Your Next Door (`src/doors.js`, `src/sprites.js`, `src/main.js`):** Physical glowing top-wall chalk doorways (`MUTATION` cyan, `VAULT` crimson 2× shards + guaranteed upgrade/synergy, `SHRINE` bone heal/purify/guard) open on clear; dash or walk right in.
-- **Mid-Run Black Market (`R04, R08, R14, R18`):** Physical Ink Shards drop from enemies & `A/S/CROWN` Style Ranks and magnet-snap on room clear. Spend them on 3–4 chalk pedestals (Patch Up / **Gilded Guard**, Forge Upgrade, Contraband, VIP Dice) and shoot the hanging brass bell to reroll stock.
+- **Mid-Run Black Market (`R08, R18` pre-Boss):** Physical Ink Shards drop from enemies & `S/CROWN` Style bursts and magnet-snap on room clear. Spend them on 3–4 chalk pedestals (Patch Up / **Gilded Guard**, Forge Upgrade, Contraband, VIP Dice) with 3 shootable bell rerolls (4 with VIP Market).
 - **Build Ramping (`src/mutations.js`, `src/ui.js`):** Start every Act with `2` Draft Rerolls (+Altar), and level owned mutations `Lv.1 → Lv.2 → Lv.3` with real mechanical jumps (`STATIC ARC` chains & leaves Tether Wires; `OVERCLOCKED RING` stuns & resets Phase Dash on Parry).
-- **The Ink Altar (`src/altar.js`, `index.html`, `style.css`, `src/ui.js`):** Permanent Crown Shards banked after every run (`localStorage`), spendable off Title on Extra Vitality, Loaded Dice, Blood Dividend, Head Start & VIP Market with an `ALTAR: ON/OFF` hardcore toggle.
+- **The Ink Altar — Fractured Monolith (`src/altar.js`, `src/altarCanvas.js`, `index.html`, `style.css`, `src/ui.js`):** Replaced the flat list with a pan/wheel-zoomable woodcut slate monolith of **15 tessellated shards** across 5 Tectonic Sectors (`Bone`, `Crimson`, `Cyan`, `Ochre`, `Ash`) + Fault-Line Keystones, physical adjacency unlocking (`touches[]`), 5 engraving states (Raw Slate -> Drypoint Scratch -> Chiseled -> Burin Hatched -> Cross-Hatched + Kintsugi veins), zoom LOD, 2-frame ink flash + slate dust, vernier ruler ticks, and bottom Chisel Tray (including misc upgrades: Ashen Vessel, Blood Spark, Chalk Compass, Pocket Mint, Lodestone, Zine Poise).
 
 ## Key Updates in `v1.9.0`
 - **5 Act II Enemies (`src/enemies.js`, `src/sprites.js`, `src/physics.js`, `src/main.js`, `src/arenas.js`):**

@@ -52,7 +52,7 @@ export const DOSSIER_ENTRIES = {
     name: 'RIFT WARDEN',
     tag: 'BOSS // ACT II',
     color: '#38BDF8',
-    counterplay: 'Uses paired Wall-Warp Slits to flank and launch warp-waves—fire through Slits for Bank Crits and Parry its Blink-Volleys.',
+    counterplay: 'P1: Dash Rift Tears & Blink-Anchors · P2: Bank/Dash-Parry through Dual Rift-Gate Shields · P3: Parry Slit-Hijacks & dodge the Slit-Collapse Grid.',
     iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,5 30,18 18,31 6,18" fill="#0E2230" stroke="#38BDF8" stroke-width="2"/><polygon points="18,10 25,18 18,26 11,18" fill="#F4F4F0" opacity="0.85"/><line x1="4" y1="18" x2="32" y2="18" stroke="#F5B841" stroke-width="1.5"/></svg>',
   },
   rift_blade: {

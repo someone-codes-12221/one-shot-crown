@@ -404,7 +404,7 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       }
       if (enemy.aiTimer <= 0) {
         enemy.aiState = 'lock';
-        enemy.aiTimer = 0.38;
+        enemy.aiTimer = 0.38 + (callbacks?.beamDampenerSec || 0);
         callbacks?.onLanceCharge?.();
       }
     } else if (enemy.aiState === 'lock') {
@@ -642,7 +642,7 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       enemy.aimAngle = angleToPlayer;
       if (enemy.aiTimer <= 0) {
         enemy.aiState = 'warn';
-        enemy.aiTimer = 0.95;
+        enemy.aiTimer = 0.95 + (callbacks?.beamDampenerSec || 0);
         updateSniperSlitBeam();
         callbacks?.onLanceCharge?.();
       }
@@ -700,7 +700,7 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       enemy.vy = 0;
       if (enemy.aiTimer <= 0) {
         enemy.aiState = 'exposed';
-        enemy.aiTimer = 1.25;
+        enemy.aiTimer = 1.25 + (callbacks?.crucibleWardSec || 0);
         enemy.coreExposed = true;
       }
     } else {

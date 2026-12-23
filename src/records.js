@@ -8,7 +8,7 @@ function createDefaultUnlocks() {
   return {
     crowns: { iron: true, twin: false, heavy: false, glass: false },
     decrees: { haste: false, scarcity: false, fragility: false, volatility: false, sovereign: false },
-    palettes: { obsidian: true, papercut: false, acid: false, gilded: false },
+    palettes: { obsidian: true, papercut: false, acid: false, gilded: false, monolith_gold: false },
   };
 }
 
@@ -27,6 +27,8 @@ function createDefaultRecords() {
       bestRoom: 0,
     },
     dossier: createDefaultDossier(),
+    seenMutations: [],
+    seenSynergies: [],
   };
 }
 
@@ -59,6 +61,7 @@ export function createRecordsManager() {
           papercut: !!(parsed.palettes && parsed.palettes.papercut),
           acid: !!(parsed.palettes && parsed.palettes.acid),
           gilded: !!(parsed.palettes && parsed.palettes.gilded),
+          monolith_gold: !!(parsed.palettes && parsed.palettes.monolith_gold),
         },
       };
     } catch {
@@ -282,6 +285,12 @@ export function createRecordsManager() {
         granted.push({ type: 'palette', id: 'gilded', label: 'GILDED NOIR PALETTE' });
       }
     }
+    if (event.monolithGold) {
+      if (!unlocks.palettes.monolith_gold) {
+        unlocks.palettes.monolith_gold = true;
+        granted.push({ type: 'palette', id: 'monolith_gold', label: 'MONOLITH GOLD PALETTE' });
+      }
+    }
     if (granted.length > 0) saveUnlocks();
     return granted;
   }
@@ -290,13 +299,30 @@ export function createRecordsManager() {
     unlocks = {
       crowns: { iron: true, twin: true, heavy: true, glass: true },
       decrees: { haste: true, scarcity: true, fragility: true, volatility: true, sovereign: true },
-      palettes: { obsidian: true, papercut: true, acid: true, gilded: true },
+      palettes: { obsidian: true, papercut: true, acid: true, gilded: true, monolith_gold: true },
     };
     saveUnlocks();
   }
 
+  function markIndexSeen(mutId, synIds = []) {
+    let changed = false;
+    if (!Array.isArray(records.seenMutations)) records.seenMutations = [];
+    if (!Array.isArray(records.seenSynergies)) records.seenSynergies = [];
+    if (mutId && !records.seenMutations.includes(mutId)) {
+      records.seenMutations.push(mutId);
+      changed = true;
+    }
+    for (const sid of synIds) {
+      if (sid && !records.seenSynergies.includes(sid)) {
+        records.seenSynergies.push(sid);
+        changed = true;
+      }
+    }
+    if (changed) save();
+  }
+
   function unlockAllPalettes() {
-    unlocks.palettes = { obsidian: true, papercut: true, acid: true, gilded: true };
+    unlocks.palettes = { obsidian: true, papercut: true, acid: true, gilded: true, monolith_gold: true };
     saveUnlocks();
   }
 
@@ -323,5 +349,6 @@ export function createRecordsManager() {
     recordDossierDeath,
     unlockAllDossier,
     resetDossier,
+    markIndexSeen,
   };
 }

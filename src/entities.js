@@ -117,10 +117,11 @@ export function createPlayer(rig, dustPool) {
     player.wasDiagInput = false;
   }
 
-  function startPhaseDash(angle, hasBladePhase = false) {
+  function startPhaseDash(angle, hasBladePhase = false, cdMult = 1.0) {
     if (!player.alive || player.dashCooldown > 0 || player.dashTimer > 0) return false;
     player.dashTimer = 0.18;
-    player.dashMaxCooldown = hasBladePhase ? 3.5 * 0.75 : 3.5;
+    const safeMult = Number.isFinite(cdMult) && cdMult > 0 ? cdMult : 1.0;
+    player.dashMaxCooldown = (hasBladePhase ? 3.5 * 0.75 : 3.5) * safeMult;
     player.dashCooldown = player.dashMaxCooldown;
     player.dashParryWindow = hasBladePhase ? 0.14 : 0.11;
     player.dashAngle = angle;
@@ -193,10 +194,10 @@ export function createPlayer(rig, dustPool) {
     }
   }
 
-  function takeDamage() {
+  function takeDamage(invulnBonusSec = 0) {
     if (!player.alive || player.invulnTimer > 0 || player.godMode || player.grappleArmorTimer > 0 || player.dashTimer > 0) return false;
     player.hp = Math.max(0, player.hp - 1);
-    player.invulnTimer = PLAYER_CONFIG.invulnDuration;
+    player.invulnTimer = PLAYER_CONFIG.invulnDuration + (Number.isFinite(invulnBonusSec) ? invulnBonusSec : 0);
     if (player.hp <= 0) {
       player.alive = false;
       rig.root.visible = false;

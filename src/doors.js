@@ -1,4 +1,4 @@
-export const BLACK_MARKET_ROOMS = [4, 8, 14, 18];
+export const BLACK_MARKET_ROOMS = [8, 18];
 
 export const DOOR_TYPES = {
   mutation: {
@@ -52,18 +52,23 @@ export function rollNextDoors({
   activeDecreesCount = 0,
   isBossNext = false,
   isMarketNext = false,
+  tripleSightChance = 0,
   rngNext = Math.random,
 } = {}) {
   if (isBossNext) {
+    const isWarden = nextContinuousRoom >= 20;
     return [
       {
         slot: 'center',
         x: 270,
         y: 26,
-        w: 136,
+        w: 152,
         h: 46,
         ...DOOR_TYPES.boss,
-        label: nextContinuousRoom >= 20 ? 'RIFT WARDEN' : 'THE ARBITER',
+        label: isWarden ? 'THE RIFT WARDEN' : 'THE ARBITER',
+        sub: isWarden ? 'ACT II BOSS // R20' : 'ACT I BOSS // R10',
+        color: isWarden ? 0x38BDF8 : DOOR_TYPES.boss.color,
+        cssColor: isWarden ? '#38BDF8' : DOOR_TYPES.boss.cssColor,
       },
     ];
   }
@@ -78,6 +83,14 @@ export function rollNextDoors({
         h: 46,
         ...DOOR_TYPES.market,
       },
+    ];
+  }
+
+  if (tripleSightChance > 0 && rngNext() < tripleSightChance) {
+    return [
+      { slot: 'left', x: 108, y: 26, w: 104, h: 44, ...DOOR_TYPES.mutation },
+      { slot: 'center', x: 270, y: 26, w: 104, h: 44, ...DOOR_TYPES.shrine },
+      { slot: 'right', x: 432, y: 26, w: 104, h: 44, ...DOOR_TYPES.vault },
     ];
   }
 
@@ -120,6 +133,11 @@ export function rollBlackMarketOffers({
   playerMaxHp = 3,
   crownId = 'iron',
   vipMarket = false,
+  discountPct = 0,
+  applyCreditSale = false,
+  applyFreeSlot = false,
+  guardDiscount = 0,
+  contrabandPass = false,
   rngNext = Math.random,
 } = {}) {
   const ownedSet = new Set(Array.isArray(ownedIds) ? ownedIds : []);
@@ -133,12 +151,13 @@ export function rollBlackMarketOffers({
 
   // Pedestal 1 — Patch Up (heal missing HP or Gilded Guard shield)
   const needsHeal = crownId !== 'glass' && playerHp < playerMaxHp;
+  const guardCost = Math.max(8, Math.round(24 * (1 - (guardDiscount || 0))));
   offers.push({
     slot: 0,
     kind: needsHeal ? 'heal' : 'gilded_guard',
     name: needsHeal ? 'PATCH UP' : 'GILDED GUARD',
     sub: needsHeal ? '+1 HP RESTORE' : 'ABSORBS 1 HIT',
-    cost: needsHeal ? 18 : 24,
+    cost: needsHeal ? 18 : guardCost,
     color: needsHeal ? 0x4ADE80 : 0xF5B841,
     bought: false,
   });
@@ -154,7 +173,7 @@ export function rollBlackMarketOffers({
       nextLevel: nextLv,
       name: pick.name,
       sub: `FORGE -> LV.${nextLv}`,
-      cost: nextLv >= 3 ? 38 : 28,
+      cost: nextLv >= 3 ? 34 : 26,
       color: 0x38BDF8,
       bought: false,
     });
@@ -184,7 +203,9 @@ export function rollBlackMarketOffers({
   }
 
   // Pedestal 3 — Contraband (guaranteed Synergy closer if available, else rare)
-  const p3Pool = synergyUnowned.length > 0 ? synergyUnowned : (rareUnowned.length > 0 ? rareUnowned : unowned);
+  const p3Pool = (contrabandPass && synergyUnowned.length > 0)
+    ? synergyUnowned
+    : (synergyUnowned.length > 0 ? synergyUnowned : (rareUnowned.length > 0 ? rareUnowned : unowned));
   if (p3Pool.length > 0) {
     const pick = p3Pool[Math.floor(rngNext() * p3Pool.length)];
     const isSyn = partnerSet.has(pick.id);
@@ -195,8 +216,22 @@ export function rollBlackMarketOffers({
       isSynergyCloser: isSyn,
       name: pick.name,
       sub: isSyn ? 'SYNERGY CLOSER' : 'CONTRABAND',
-      cost: isSyn ? 36 : 32,
+      cost: isSyn ? 34 : 30,
       color: isSyn ? 0xF5B841 : 0xE63946,
+      bought: false,
+    });
+  } else if (contrabandPass && upgradeable.length > 0) {
+    const pick = upgradeable[Math.floor(rngNext() * upgradeable.length)];
+    const nextLv = getLevel(pick.id) + 1;
+    offers.push({
+      slot: 2,
+      kind: 'upgrade',
+      mutationId: pick.id,
+      nextLevel: nextLv,
+      name: pick.name,
+      sub: `FORGE -> LV.${nextLv}`,
+      cost: nextLv >= 3 ? 34 : 26,
+      color: 0x38BDF8,
       bought: false,
     });
   } else {
@@ -228,10 +263,22 @@ export function rollBlackMarketOffers({
   const count = offers.length;
   const xs = count === 4 ? [98, 212, 328, 442] : [118, 270, 422];
   const y = 470;
+  const freeIdx = applyFreeSlot && count > 0 ? Math.floor(rngNext() * count) : -1;
+  const saleIdx = applyCreditSale && count > 0 ? Math.floor(rngNext() * count) : -1;
+  const mult = Math.max(0.45, 1 - (Number.isFinite(discountPct) ? discountPct : 0));
   for (let i = 0; i < offers.length; i++) {
     offers[i].x = xs[i];
     offers[i].y = y;
     offers[i].r = 34;
+    let c = Math.max(5, Math.round(offers[i].cost * mult));
+    if (i === freeIdx) {
+      c = 0;
+      offers[i].sub = `ON THE HOUSE · ${offers[i].sub}`;
+    } else if (i === saleIdx) {
+      c = Math.max(4, Math.floor(c * 0.5));
+      offers[i].sub = `50% OFF · ${offers[i].sub}`;
+    }
+    offers[i].cost = c;
   }
   return offers;
 }

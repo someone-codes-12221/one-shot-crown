@@ -75,9 +75,28 @@ export const PALETTES = {
       watermarkAlpha: 0.06,
     },
   },
+  monolith_gold: {
+    id: 'monolith_gold',
+    name: 'MONOLITH GOLD',
+    shortName: 'MONOLITH',
+    unlockText: 'Carve Crown Edition & clear R20',
+    swatch: ['#070709', '#FFD166', '#F4F4F0'],
+    canvas: {
+      backdrop: 0x070709,
+      floorBase: 0x100E0A,
+      wallOuter: 0x241F14,
+      wallBevel: 0x3D3422,
+      tacticalGrid: 0x1B170F,
+      wallEdge: 0xFFD166,
+      chalkInk: 0xFFD166,
+      gridAlpha: 0.92,
+      crossAlpha: 0.18,
+      watermarkAlpha: 0.07,
+    },
+  },
 };
 
-export const PALETTE_ORDER = ['obsidian', 'papercut', 'acid', 'gilded'];
+export const PALETTE_ORDER = ['obsidian', 'papercut', 'acid', 'gilded', 'monolith_gold'];
 
 export function getPaletteDef(id) {
   return PALETTES[id] || PALETTES.obsidian;
