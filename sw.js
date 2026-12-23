@@ -10,6 +10,7 @@ const PRECACHE_URLS = [
   './src/altar.js',
   './src/altarCanvas.js',
   './src/doors.js',
+  './src/actMap.js',
   './src/families.js',
 ];
 

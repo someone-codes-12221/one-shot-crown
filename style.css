@@ -1495,3 +1495,92 @@ body {
   color: var(--ink-gold);
   margin-right: 5px;
 }
+
+/* Peglin-Style Branching Act Map */
+.act-map-overlay {
+  justify-content: flex-start;
+  padding-top: 22px;
+  gap: 10px;
+}
+.act-map-board {
+  position: relative;
+  width: min(92%, 440px);
+  height: min(72vh, 580px);
+  background: rgba(8, 9, 12, 0.94);
+  border: 2px solid var(--ink-bone);
+  box-shadow: 6px 6px 0 #000;
+  overflow: hidden;
+}
+.act-map-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.act-map-nodes {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.act-map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 96px;
+  padding: 5px 4px;
+  background: var(--ink-plate);
+  border: 2px solid var(--ink-muted);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  text-align: center;
+  cursor: default;
+  opacity: 0.48;
+  transition: transform 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+.act-map-node.is-visited {
+  opacity: 0.72;
+  border-color: var(--ink-bone);
+  color: var(--ink-bone);
+  background: #14171f;
+}
+.act-map-node.is-current {
+  opacity: 1;
+  border-color: var(--ink-gold);
+  color: var(--ink-gold);
+  box-shadow: 0 0 0 2px #000, 3px 3px 0 var(--ink-gold);
+}
+.act-map-node.is-reachable {
+  opacity: 1;
+  cursor: pointer;
+  border-color: var(--node-color, var(--ink-cyan));
+  color: var(--ink-bone);
+  background: #121620;
+  box-shadow: 0 0 0 2px #000, 4px 4px 0 var(--node-color, var(--ink-cyan));
+  animation: mapNodePulse 1.3s ease-in-out infinite alternate;
+}
+.act-map-node.is-reachable:hover {
+  transform: translate(-50%, -54%) scale(1.06);
+}
+@keyframes mapNodePulse {
+  from { filter: brightness(0.95); }
+  to { filter: brightness(1.18); }
+}
+.act-map-node-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--node-color, var(--ink-bone));
+}
+.act-map-node-sub {
+  font-size: 7px;
+  line-height: 1.15;
+  margin-top: 2px;
+  color: var(--ink-muted);
+}
+.act-map-node.is-reachable .act-map-node-sub {
+  color: var(--ink-bone);
+}

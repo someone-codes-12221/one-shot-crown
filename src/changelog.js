@@ -9,6 +9,7 @@ export const PATCH_NOTES = [
       'Rebuilt combat around unified Hold-to-Slow-Mo -> Aim -> Snap-Launch with the Breath Ring, HOT vs COLD momentum, and Head-On Clashes.',
       'Replaced the enemy roster with 12 new archetypes across Act I (Husk, Bastion, Fencer, Censor, Leech, Bell) and Act II (Thorn, Lodestone, Mirrorback, Slit Stalker, Pyre Runner, Weaver), plus reworked Arbiter Clash Core and Rift Warden Seam fights.',
       'Rebuilt the Fractured Monolith into 25 cohesive You-Are-The-Bullet plates across 5 sectors (Lung, Pulse, Rib, Vein, Debt) and streamlined Mutations to 30 Trigger-Family cards + 10 Cross-Family Duos.',
+      'Replaced the physical 2-door exit with a Peglin-style branching Act Map (choose your connected route across Skirmish, Vault, Shrine, Black Market, and Boss nodes).',
     ],
   },
   {

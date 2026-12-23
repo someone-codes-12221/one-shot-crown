@@ -87,6 +87,7 @@ import { rollGreedDeals } from './greed.js';
 import { PALETTES, getPaletteDef } from './palettes.js';
 import { createAltarManager, computeCrownShardReward } from './altar.js?v=2.8.1';
 import { isBlackMarketRoom, rollNextDoors, rollBlackMarketOffers } from './doors.js?v=2.8.1';
+import { generateActMap } from './actMap.js';
 import {
   resetStyleRank,
   addStyle,
@@ -380,6 +381,7 @@ async function bootstrap() {
     let marketRerollsLeft = 1;
     let bossesClearedThisRun = 0;
     let pendingNextRoomIdx = 0;
+    let actMap = null;
     let stubbornClayUsed = false;
     let blackInkCreditUsed = false;
     let masterPlateUsedThisAct = false;
@@ -1092,6 +1094,7 @@ async function bootstrap() {
       inkShards.clear();
       roomDoors.close();
       blackMarket.close();
+      ui.closeActMap();
       boss.reset();
       fx.reset();
       cutFrameLayer.reset();
@@ -1236,25 +1239,21 @@ async function bootstrap() {
 
     function enterDoorChoiceState(nextRoomIdx) {
       pendingNextRoomIdx = nextRoomIdx;
-      const nextCont = (loopCount - 1) * 10 + (nextRoomIdx + 1);
-      const nextDef = getRoomDef(nextRoomIdx, loopCount);
-      const doorAltar = altarMgr.getActiveBonuses(rng.isDaily());
-      const doors = rollNextDoors({
-        nextContinuousRoom: nextCont,
-        playerHp: player.state.hp,
-        playerMaxHp: player.state.maxHp,
-        activeDecreesCount: activeDecrees.length,
-        isBossNext: !!nextDef?.isBoss,
-        isMarketNext: isBlackMarketRoom(nextCont),
-        tripleSightChance: doorAltar.tripleSightChance || 0,
-        rngNext: rng.next,
-      });
-      roomDoors.open(doors);
       player.reloadForRoom();
       bullet.recall();
       bullet2.recall();
-      gameState = 'DOOR_CHOICE';
-      inputCtrl.setDisabled(dbg.isOpen() || ui.isPauseOpen());
+      if (!actMap || actMap.loopCount !== loopCount) {
+        actMap = generateActMap(loopCount, rng.next);
+      }
+      gameState = 'ACT_MAP';
+      inputCtrl.setDisabled(true);
+      ui.openActMap(actMap, loopCount, (node) => {
+        actMap.selectNode(node.id);
+        currentDoorType = node.type;
+        audio.playCardPick();
+        gameState = 'TRANSITION';
+        roomTransLayer.play(() => startRoom(nextRoomIdx));
+      });
     }
 
     function startRoom(roomIdx, skipBossIntro = false) {
@@ -1267,6 +1266,7 @@ async function bootstrap() {
       inkShards.clear();
       roomDoors.close();
       blackMarket.close();
+      ui.closeActMap();
       boss.reset();
       fx.reset();
       cutFrameLayer.reset();
@@ -1757,6 +1757,7 @@ async function bootstrap() {
       inkShards.clear();
       roomDoors.close();
       blackMarket.close();
+      ui.closeActMap();
       boss.reset();
       fx.reset();
       cutFrameLayer.reset();
@@ -1789,6 +1790,8 @@ async function bootstrap() {
       syncPlayerParryScale();
 
       loopCount = 1;
+      actMap = generateActMap(1, rng.next);
+      ui.closeActMap();
       score = 0;
       runInkShards = (altarBonuses.startingInkShards || 0) + (activeDecrees.length * (altarBonuses.decreeGambleBonus || 0));
       currentDoorType = 'mutation';
@@ -1840,6 +1843,8 @@ async function bootstrap() {
     function enterOverdriveLoop() {
       victoryOverlay?.classList.add('hidden');
       loopCount += 1;
+      actMap = generateActMap(loopCount, rng.next);
+      ui.closeActMap();
       const altarBonuses = altarMgr.getActiveBonuses(rng.isDaily());
       masterPlateUsedThisAct = false;
       firstRerollThisActUsed = false;
@@ -2818,7 +2823,7 @@ async function bootstrap() {
         return;
       }
 
-      if (gameState === 'TRANSITION') {
+      if (gameState === 'TRANSITION' || gameState === 'ACT_MAP') {
         fx.update(realDt);
         cutFrameLayer.update(realDt);
         roomTransLayer.update(realDt);
