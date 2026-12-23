@@ -83,6 +83,10 @@ export function createArbiterBoss(rig) {
     // Finisher Relic
     crownRelicActive: false,
     passiveChipTimers: {},
+    // You-Are-The-Bullet Clash Core (Arbiter) & Seam Back-Plate (Rift Warden)
+    clashCoreExposed: false,
+    clashCoreTimer: 0,
+    clashChargeCooldown: 3.4,
     rig,
   };
 
@@ -171,6 +175,9 @@ export function createArbiterBoss(rig) {
     boss.guardStaggerTimer = 0;
     boss.executeState = 'NONE';
     boss.executeTimer = 0;
+    if (boss.phase === 2) {
+      callbacks?.onBossPhase2Dialogue?.(boss.archetype);
+    }
     if (boss.phase === 2 && boss.archetype !== 'rift_warden' && !boss.reflectorsDeployed) {
       boss.reflectorWarningTimer = BOSS_CONFIG.reflectorWarningDuration;
       callbacks?.onReflectorWarning?.();
@@ -402,6 +409,84 @@ export function createArbiterBoss(rig) {
     }
 
     executeBossReturn(bulletCtrl, player, allSegments, callbacks);
+  }
+
+  function handlePlayerHit(player, callbacks) {
+    if (!boss.active || !boss.alive || !player) return false;
+    if (boss.hitCooldown > 0) return false;
+
+    if (boss.executeState === 'STAGGER_EXECUTE') {
+      confirmExecute(callbacks);
+      return true;
+    }
+
+    const isWarden = boss.archetype === 'rift_warden';
+    const dx = player.x - boss.x;
+    const dy = player.y - boss.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const hitAngle = Math.atan2(dy, dx);
+
+    if (isWarden) {
+      let diff = hitAngle - (boss.guardAngle || Math.PI * 0.5);
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const hitFrontShell = Math.abs(diff) <= 1.25;
+      const bypassed = Boolean(player._slitCooldown > 0) || (player.bouncesThisFlight || 0) >= 1;
+      if (hitFrontShell && !bypassed) {
+        // Immune front shell deflects player
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const vDot = player.vx * nx + player.vy * ny;
+        if (vDot < 0) {
+          player.vx -= 2 * vDot * nx;
+          player.vy -= 2 * vDot * ny;
+        }
+        boss.hitCooldown = 0.14;
+        rig.triggerArmorFlash();
+        callbacks?.onCritHit?.('SHELL IMMUNE // USE SLIT', boss.x, boss.y - 46);
+        return false;
+      }
+    }
+
+    let dmg = 1.4;
+    if (boss.clashCoreExposed) {
+      dmg = 2.6;
+      boss.clashCoreExposed = false;
+      boss.clashCoreTimer = 0;
+      callbacks?.onCritHit?.('CLASH CORE ×2', boss.x, boss.y - 52);
+    } else if ((player.bouncesThisFlight || 0) >= 1) {
+      dmg = 2.0;
+      callbacks?.onCritHit?.('BANK ×1.5', boss.x, boss.y - 44);
+    }
+    dmg *= (boss.crownPostureMult ?? 1.0);
+
+    boss.hitCooldown = 0.22;
+    boss.idleTimer = 0;
+    boss.rallyCount += 1;
+
+    if (boss.posture - dmg <= 0) {
+      boss.posture = 0;
+      boss.executeState = 'STAGGER_EXECUTE';
+      boss.executeTimer = 2.2;
+      boss.cleaveState = 'idle';
+      boss.waveWindupTimer = 0;
+      rig.triggerArmorFlash();
+      callbacks?.onResetPlayerDash?.();
+      callbacks?.onExecuteReady?.(boss.x, boss.y);
+      return true;
+    }
+
+    boss.posture = Math.max(0, boss.posture - dmg);
+    rig.triggerArmorFlash();
+    callbacks?.onBossParry?.(boss.x, boss.y, boss.rallyCount);
+
+    // Bounce player off cleanly after scoring hit
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const spd = Math.max(580, Math.hypot(player.vx, player.vy) * 0.9);
+    player.vx = nx * spd;
+    player.vy = ny * spd;
+    return true;
   }
 
   function applyPassiveChip(sourceKey, callbacks, amount = BOSS_CONFIG.passiveChipDamage) {
@@ -654,6 +739,34 @@ export function createArbiterBoss(rig) {
       }
     }
 
+    // Clash Core window (Arbiter) / Rotating Guard (Rift Warden)
+    if (!isWarden) {
+      if (boss.clashCoreExposed) {
+        boss.clashCoreTimer -= dt;
+        const dx = player.x - boss.x;
+        const dy = player.y - boss.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        boss.x += (dx / dist) * 165 * dt;
+        boss.y += (dy / dist) * 165 * dt;
+        if (boss.clashCoreTimer <= 0) {
+          boss.clashCoreExposed = false;
+          boss.clashChargeCooldown = 3.2;
+        }
+      } else {
+        boss.clashChargeCooldown -= dt;
+        if (boss.clashChargeCooldown <= 0) {
+          boss.clashCoreExposed = true;
+          boss.clashCoreTimer = 1.65;
+        }
+      }
+    } else {
+      const targetAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
+      let diff = targetAngle - (boss.guardAngle || Math.PI * 0.5);
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      boss.guardAngle = (boss.guardAngle || Math.PI * 0.5) + Math.sign(diff) * Math.min(Math.abs(diff), 0.95 * dt);
+    }
+
     // Posture regen after 1.4s idle
     boss.idleTimer += dt;
     if (boss.idleTimer >= 1.4 && boss.rallyCount === 0 && boss.posture < boss.maxPosture) {
@@ -703,6 +816,7 @@ export function createArbiterBoss(rig) {
     enterPhase,
     confirmExecute,
     handleBulletHit,
+    handlePlayerHit,
     applyPassiveChip,
     update,
   };

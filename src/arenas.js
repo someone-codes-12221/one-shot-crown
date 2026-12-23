@@ -153,6 +153,28 @@ const RAW_LAYOUTS = {
     ensureCCW([{ x: 148, y: 395 }, { x: 148, y: 565 }, { x: 192, y: 565 }, { x: 192, y: 395 }]),
     ensureCCW([{ x: 348, y: 395 }, { x: 348, y: 565 }, { x: 392, y: 565 }, { x: 392, y: 395 }]),
   ],
+
+  // Chamfered Cut (45-degree corner slices for diagonal bank shots)
+  chamfered_cut: [
+    ensureCCW([{ x: 22, y: 92 }, { x: 22, y: 185 }, { x: 115, y: 92 }]),
+    ensureCCW([{ x: 518, y: 92 }, { x: 425, y: 92 }, { x: 518, y: 185 }]),
+    ensureCCW([{ x: 22, y: 936 }, { x: 115, y: 936 }, { x: 22, y: 843 }]),
+    ensureCCW([{ x: 518, y: 936 }, { x: 518, y: 843 }, { x: 425, y: 936 }]),
+  ],
+
+  // The Gutter (two ink-block bolsters jutting inward from left/right walls)
+  the_gutter: [
+    ensureCCW([{ x: 22, y: 425 }, { x: 22, y: 525 }, { x: 138, y: 505 }, { x: 138, y: 445 }]),
+    ensureCCW([{ x: 518, y: 425 }, { x: 402, y: 445 }, { x: 402, y: 505 }, { x: 518, y: 525 }]),
+  ],
+
+  // The Octagon Press (wide 8-sided Act II arena)
+  octagon_press: [
+    ensureCCW([{ x: 22, y: 92 }, { x: 22, y: 205 }, { x: 135, y: 92 }]),
+    ensureCCW([{ x: 518, y: 92 }, { x: 405, y: 92 }, { x: 518, y: 205 }]),
+    ensureCCW([{ x: 22, y: 936 }, { x: 135, y: 936 }, { x: 22, y: 823 }]),
+    ensureCCW([{ x: 518, y: 936 }, { x: 518, y: 823 }, { x: 405, y: 936 }]),
+  ],
 };
 
 // Negative-space Void Cutouts: bullets & orbs fly over, enemies path around, Phase Dash crosses!
@@ -237,7 +259,7 @@ export const ACT1_ROOMS = [
     subtitle: 'R01 // FIRST BLOOD',
     layout: 'open',
     waves: [
-      [{ type: 'DART', count: 4 }],
+      [{ type: 'HUSK', count: 4 }],
     ],
   },
   {
@@ -246,9 +268,9 @@ export const ACT1_ROOMS = [
     beat: 1,
     title: 'IRON WALL',
     subtitle: 'R02 // IRON WALL',
-    layout: 'open',
+    layout: 'chamfered_cut',
     waves: [
-      [{ type: 'DART', count: 3 }, { type: 'AEGIS', count: 2 }],
+      [{ type: 'HUSK', count: 3 }, { type: 'BASTION', count: 2 }],
     ],
   },
   {
@@ -259,7 +281,7 @@ export const ACT1_ROOMS = [
     subtitle: 'R03 // SIGHTLINE',
     layout: 'choke_corridor',
     waves: [
-      [{ type: 'DART', count: 3 }, { type: 'LANCE', count: 2 }],
+      [{ type: 'HUSK', count: 3 }, { type: 'FENCER', count: 2 }],
     ],
   },
   {
@@ -275,7 +297,7 @@ export const ACT1_ROOMS = [
       { id: 'prism_4b', cx: 395, cy: 360, r: 15 },
     ],
     waves: [
-      [{ type: 'LANCE', count: 2 }, { type: 'DART', count: 3 }, { type: 'AEGIS', count: 1 }],
+      [{ type: 'FENCER', count: 2 }, { type: 'HUSK', count: 3 }, { type: 'BASTION', count: 1 }],
     ],
   },
   {
@@ -294,7 +316,7 @@ export const ACT1_ROOMS = [
       { id: 'keg_5b', cx: 270, cy: 610, r: 16 },
     ],
     waves: [
-      [{ type: 'RAM', count: 1 }, { type: 'DART', count: 2 }],
+      [{ type: 'CENSOR', count: 1 }, { type: 'FENCER', count: 2 }, { type: 'HUSK', count: 2 }],
     ],
   },
   {
@@ -309,7 +331,7 @@ export const ACT1_ROOMS = [
       { id: 'prism_6a', cx: 270, cy: 525, r: 15 },
     ],
     waves: [
-      [{ type: 'VEX', count: 2 }, { type: 'AEGIS', count: 2 }, { type: 'DART', count: 2 }],
+      [{ type: 'LEECH', count: 2 }, { type: 'BASTION', count: 2 }, { type: 'HUSK', count: 2 }],
     ],
   },
   {
@@ -321,8 +343,8 @@ export const ACT1_ROOMS = [
     layout: 'cross_vault',
     gates: [{ id: 'gate_7', ax: 226, ay: 450, bx: 314, by: 450 }],
     waves: [
-      [{ type: 'LANCE', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 2 }],
-      [{ type: 'DART', count: 4 }, { type: 'AEGIS', count: 1 }],
+      [{ type: 'BELL', count: 1 }, { type: 'FENCER', count: 2 }, { type: 'LEECH', count: 1 }],
+      [{ type: 'HUSK', count: 4 }, { type: 'BASTION', count: 1 }],
     ],
   },
   {
@@ -331,7 +353,7 @@ export const ACT1_ROOMS = [
     beat: 3,
     title: 'KILLBOX',
     subtitle: 'R08 // KILLBOX',
-    layout: 'side_deflectors',
+    layout: 'the_gutter',
     pillars: [
       { id: 'fp_8a', cx: 175, cy: 540, r: 24 },
       { id: 'fp_8b', cx: 365, cy: 540, r: 24 },
@@ -345,8 +367,8 @@ export const ACT1_ROOMS = [
     ],
     apexGuaranteed: 1,
     waves: [
-      [{ type: 'VEX', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'AEGIS', count: 1 }],
-      [{ type: 'LANCE', count: 2 }, { type: 'DART', count: 4 }],
+      [{ type: 'CENSOR', count: 1 }, { type: 'FENCER', count: 2 }, { type: 'BASTION', count: 1 }],
+      [{ type: 'BELL', count: 1 }, { type: 'LEECH', count: 1 }, { type: 'HUSK', count: 3 }],
     ],
   },
   {
@@ -364,8 +386,8 @@ export const ACT1_ROOMS = [
       { id: 'keg_9a', cx: 270, cy: 490, r: 16 },
     ],
     waves: [
-      [{ type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 1 }],
-      [{ type: 'DART', count: 5 }, { type: 'AEGIS', count: 2 }, { type: 'VEX', count: 1 }],
+      [{ type: 'BASTION', count: 2 }, { type: 'FENCER', count: 2 }, { type: 'CENSOR', count: 1 }, { type: 'LEECH', count: 1 }],
+      [{ type: 'BELL', count: 1 }, { type: 'HUSK', count: 4 }, { type: 'BASTION', count: 1 }],
     ],
   },
   {
@@ -392,7 +414,7 @@ export const ACT2_ROOMS = [
       { id: 's11_l', pairId: 's11_r', x: 22, y: 460, nx: 1, ny: 0, len: 88 },
       { id: 's11_r', pairId: 's11_l', x: 518, y: 460, nx: -1, ny: 0, len: 88 },
     ],
-    waves: [[{ type: 'RIFT_BLADE', count: 2 }, { type: 'DART', count: 2 }]],
+    waves: [[{ type: 'SLIT_STALKER', count: 2 }, { type: 'HUSK', count: 2 }]],
   },
   {
     room: 12,
@@ -406,7 +428,7 @@ export const ACT2_ROOMS = [
       { id: 's12_r', pairId: 's12_l', x: 518, y: 580, nx: -1, ny: 0, len: 88 },
     ],
     prisms: [{ id: 'p12_a', cx: 270, cy: 470, r: 15 }],
-    waves: [[{ type: 'PRISM_MAGE', count: 2 }, { type: 'DART', count: 2 }, { type: 'AEGIS', count: 1 }]],
+    waves: [[{ type: 'THORN', count: 2 }, { type: 'MIRRORBACK', count: 1 }, { type: 'HUSK', count: 2 }]],
   },
   {
     room: 13,
@@ -420,7 +442,7 @@ export const ACT2_ROOMS = [
       { id: 's13_r', pairId: 's13_l', x: 518, y: 480, nx: -1, ny: 0, len: 88 },
     ],
     kegs: [{ id: 'k13_a', cx: 270, cy: 520, r: 16 }],
-    waves: [[{ type: 'SLIT_SNIPER', count: 2 }, { type: 'RIFT_BLADE', count: 1 }, { type: 'DART', count: 2 }]],
+    waves: [[{ type: 'SLIT_STALKER', count: 2 }, { type: 'LODESTONE', count: 1 }, { type: 'HUSK', count: 2 }]],
   },
   {
     room: 14,
@@ -438,7 +460,7 @@ export const ACT2_ROOMS = [
       { id: 'p14_a', cx: 150, cy: 520, r: 15 },
       { id: 'p14_b', cx: 390, cy: 520, r: 15 },
     ],
-    waves: [[{ type: 'BULWARK', count: 1 }, { type: 'PRISM_MAGE', count: 1 }, { type: 'SLIT_SNIPER', count: 1 }]],
+    waves: [[{ type: 'MIRRORBACK', count: 2 }, { type: 'PYRE_RUNNER', count: 2 }, { type: 'WEAVER', count: 1 }]],
   },
   {
     room: 15,
@@ -459,7 +481,7 @@ export const ACT2_ROOMS = [
       { id: 's15_l', pairId: 's15_r', x: 22, y: 660, nx: 1, ny: 0, len: 84 },
       { id: 's15_r', pairId: 's15_l', x: 518, y: 310, nx: -1, ny: 0, len: 84 },
     ],
-    waves: [[{ type: 'RAM', count: 1 }, { type: 'CRUCIBLE', count: 1 }]],
+    waves: [[{ type: 'LODESTONE', count: 1 }, { type: 'THORN', count: 2 }, { type: 'PYRE_RUNNER', count: 2 }]],
   },
   {
     room: 16,
@@ -474,7 +496,7 @@ export const ACT2_ROOMS = [
     ],
     prisms: [{ id: 'p16_a', cx: 270, cy: 500, r: 15 }],
     kegs: [{ id: 'k16_a', cx: 270, cy: 320, r: 16 }],
-    waves: [[{ type: 'PRISM_MAGE', count: 1 }, { type: 'RIFT_BLADE', count: 2 }, { type: 'BULWARK', count: 1 }]],
+    waves: [[{ type: 'WEAVER', count: 2 }, { type: 'SLIT_STALKER', count: 2 }, { type: 'MIRRORBACK', count: 1 }]],
   },
   {
     room: 17,
@@ -489,8 +511,8 @@ export const ACT2_ROOMS = [
       { id: 's17_r', pairId: 's17_l', x: 518, y: 600, nx: -1, ny: 0, len: 84 },
     ],
     waves: [
-      [{ type: 'SLIT_SNIPER', count: 2 }, { type: 'RONIN', count: 1 }],
-      [{ type: 'CRUCIBLE', count: 1 }, { type: 'RIFT_BLADE', count: 2 }],
+      [{ type: 'SLIT_STALKER', count: 2 }, { type: 'FENCER', count: 1 }, { type: 'WEAVER', count: 1 }],
+      [{ type: 'THORN', count: 2 }, { type: 'PYRE_RUNNER', count: 2 }],
     ],
   },
   {
@@ -515,8 +537,8 @@ export const ACT2_ROOMS = [
     ],
     apexGuaranteed: 1,
     waves: [
-      [{ type: 'BULWARK', count: 1 }, { type: 'PRISM_MAGE', count: 2 }],
-      [{ type: 'SLIT_SNIPER', count: 2 }, { type: 'RIFT_BLADE', count: 2 }],
+      [{ type: 'LODESTONE', count: 1 }, { type: 'MIRRORBACK', count: 2 }, { type: 'BELL', count: 1 }],
+      [{ type: 'SLIT_STALKER', count: 2 }, { type: 'PYRE_RUNNER', count: 2 }],
     ],
   },
   {
@@ -525,7 +547,7 @@ export const ACT2_ROOMS = [
     beat: 3,
     title: 'WARDEN GATE',
     subtitle: 'R19 // WARDEN GATE',
-    layout: 'twin_pillars',
+    layout: 'octagon_press',
     pillars: [
       { id: 'fp19_a', cx: 175, cy: 590, r: 24 },
       { id: 'fp19_b', cx: 365, cy: 590, r: 24 },
@@ -536,8 +558,8 @@ export const ACT2_ROOMS = [
       { id: 's19_r', pairId: 's19_l', x: 518, y: 420, nx: -1, ny: 0, len: 88 },
     ],
     waves: [
-      [{ type: 'BULWARK', count: 1 }, { type: 'CRUCIBLE', count: 1 }, { type: 'SLIT_SNIPER', count: 1 }],
-      [{ type: 'RIFT_BLADE', count: 2 }, { type: 'PRISM_MAGE', count: 1 }, { type: 'RONIN', count: 1 }],
+      [{ type: 'THORN', count: 2 }, { type: 'WEAVER', count: 2 }, { type: 'LODESTONE', count: 1 }],
+      [{ type: 'SLIT_STALKER', count: 2 }, { type: 'PYRE_RUNNER', count: 2 }, { type: 'MIRRORBACK', count: 1 }],
     ],
   },
   {
@@ -573,7 +595,7 @@ export const ROOMS = [
     subtitle: 'ROOM 01 // OPEN ARENA',
     layout: 'open',
     waves: [
-      [{ type: 'DART', count: 4 }],
+      [{ type: 'HUSK', count: 4 }],
     ],
   },
   {
@@ -582,7 +604,7 @@ export const ROOMS = [
     subtitle: 'ROOM 02 // SHIELD BREAK',
     layout: 'open',
     waves: [
-      [{ type: 'DART', count: 3 }, { type: 'AEGIS', count: 2 }],
+      [{ type: 'HUSK', count: 3 }, { type: 'BASTION', count: 2 }],
     ],
   },
   {
@@ -591,7 +613,7 @@ export const ROOMS = [
     subtitle: 'ROOM 03 // SNIPER COVER',
     layout: 'open',
     waves: [
-      [{ type: 'DART', count: 3 }, { type: 'LANCE', count: 2 }],
+      [{ type: 'HUSK', count: 3 }, { type: 'FENCER', count: 2 }],
     ],
   },
   {

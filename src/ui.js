@@ -2,13 +2,13 @@ import gsap from 'gsap';
 import { getDraftRoomsForLoop, COLORS } from './config.js';
 import { CROWNS, CROWN_ORDER, getCrownDef } from './crowns.js';
 import { DECREES, DECREE_ORDER, computeRunScoreMultiplier } from './decrees.js';
-import { getReadySynergyForCard, SYNERGIES, SYNERGY_ORDER, findDuoForFamilies } from './synergies.js?v=2.7.3';
-import { MUTATIONS, MUTATION_BY_ID, getMutationLevelBreakdown } from './mutations.js?v=2.7.3';
-import { FAMILIES, FAMILY_ORDER, getActiveResonances, getFamilyCounts } from './families.js?v=2.7.3';
+import { getReadySynergyForCard, SYNERGIES, SYNERGY_ORDER, findDuoForFamilies } from './synergies.js?v=2.8.1';
+import { MUTATIONS, MUTATION_BY_ID, getMutationLevelBreakdown } from './mutations.js?v=2.8.1';
+import { FAMILIES, FAMILY_ORDER, getActiveResonances, getFamilyCounts } from './families.js?v=2.8.1';
 import { PALETTES, PALETTE_ORDER, getPaletteDef, applyPaletteToDocument } from './palettes.js';
 import { DOSSIER_ENTRIES, DOSSIER_ORDER } from './dossier.js';
 import { CURRENT_VERSION, PATCH_NOTES } from './changelog.js';
-import { ALTAR_ORDER, ALTAR_UPGRADES, ALTAR_SECTORS } from './altar.js';
+import { ALTAR_ORDER, ALTAR_UPGRADES, ALTAR_SECTORS } from './altar.js?v=2.8.1';
 import { createAltarCanvasController } from './altarCanvas.js';
 
 const SEEN_PATCH_KEY = 'osc_seen_patch_version';
@@ -615,8 +615,40 @@ export function createDraftAndHudUI(callbacks = {}) {
 
   altarZoomResetBtn?.addEventListener('click', () => altarCanvasCtrl.resetView());
 
+  const altarBorrowBtn = document.getElementById('altar-borrow-btn');
+  const vicTagEl = document.getElementById('vic-tag');
+  const vicTitleEl = document.getElementById('vic-title');
+  const vicPulseLineEl = document.getElementById('vic-pulse-line');
+
+  altarBorrowBtn?.addEventListener('click', () => {
+    if (!altarMgrRef) return;
+    altarMgrRef.setEnabled(!altarMgrRef.isEnabled());
+    syncBorrowBtn();
+  });
+
+  function syncBorrowBtn() {
+    if (!altarBorrowBtn || !altarMgrRef) return;
+    const on = altarMgrRef.isEnabled();
+    altarBorrowBtn.textContent = on ? 'BORROW: ON' : 'BORROW: OFF';
+    altarBorrowBtn.style.color = on ? '' : '#38BDF8';
+    altarBorrowBtn.style.borderColor = on ? '' : '#38BDF8';
+  }
+
+  function setVictoryOutcome(isTrueClear = false) {
+    if (isTrueClear) {
+      if (vicTagEl) vicTagEl.textContent = 'UNBORROWED CLIMB';
+      if (vicTitleEl) vicTitleEl.textContent = 'BOTH OUT';
+      if (vicPulseLineEl) vicPulseLineEl.textContent = 'the hands grip the lip and climb beside you.';
+    } else {
+      if (vicTagEl) vicTagEl.textContent = 'CLIMB COMPLETE';
+      if (vicTitleEl) vicTitleEl.textContent = 'CROWN CLAIMED';
+      if (vicPulseLineEl) vicPulseLineEl.textContent = 'you made it. i can rest now.';
+    }
+  }
+
   function openAltar() {
     altarOpen = true;
+    syncBorrowBtn();
     renderChiselTray();
     modalAltar?.classList.remove('hidden');
     altarCanvasCtrl.start();
@@ -1657,6 +1689,7 @@ export function createDraftAndHudUI(callbacks = {}) {
     isIndexOpen: () => indexOpen,
     updateShardsHud,
     updateGuardHud,
+    setVictoryOutcome,
     setCrownShardsEarned,
     syncRecords,
     setDailyModeBadge,

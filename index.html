@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#08090C" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>ONE-SHOT CROWN // v2.7.3</title>
+  <title>ONE-SHOT CROWN // v3.0.0</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E1015'/%3E%3Cpolygon points='4,24 6,10 12,16 16,6 20,16 26,10 28,24' fill='%23F5B841'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -30,7 +30,7 @@
     <aside class="sidebar sidebar-left" aria-label="Game Status">
       <div class="panel-header">
         <div class="brand-tag">ISSUE 01 // ZINE EDITION <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
-        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v2.7.3</span></h1>
+        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v3.0.0</span></h1>
       </div>
 
       <div class="panel-section">
@@ -109,7 +109,7 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">ARENA 540×960 // v2.7.3</div>
+        <div class="arena-spec">ARENA 540×960 // v3.0.0</div>
       </div>
     </aside>
 
@@ -195,7 +195,7 @@
               <rect x="8" y="39" width="48" height="3" fill="#F4F4F0"/>
             </svg>
           </div>
-          <button id="title-patch-btn" class="title-version title-patch-btn" type="button" title="View Patch Notes">ISSUE 01 // v2.7.3 <span id="title-patch-new" class="patch-new-badge hidden">NEW</span></button>
+          <button id="title-patch-btn" class="title-version title-patch-btn" type="button" title="View Patch Notes">ISSUE 01 // v3.0.0 <span id="title-patch-new" class="patch-new-badge hidden">NEW</span></button>
           <h2 class="title-logo">ONE-SHOT<br/>CROWN</h2>
 
           <!-- Crown Selector Strip -->
@@ -261,6 +261,7 @@
             <div class="altar-drafting-top">
               <span class="altar-balance">CROWN SHARDS <strong id="altar-shards-val">&#9670; 0</strong></span>
               <div class="altar-top-actions">
+                <button id="altar-borrow-btn" class="hud-btn" type="button">BORROW: ON</button>
                 <button id="altar-zoom-reset-btn" class="hud-btn" type="button">ZOOM RESET</button>
                 <button id="altar-reset-btn" class="hud-btn" type="button">RESET TREE</button>
                 <button id="altar-close-btn" class="hud-btn" type="button">CLOSE</button>
@@ -403,13 +404,13 @@
             </div>
             <div class="index-tabs" role="tablist">
               <button id="index-tab-run" class="index-tab-btn" type="button" data-tab="run">THIS RUN</button>
-              <button id="index-tab-muts" class="index-tab-btn" type="button" data-tab="muts">MUTATIONS (60)</button>
-              <button id="index-tab-syns" class="index-tab-btn" type="button" data-tab="syns">SYNERGIES (15)</button>
+              <button id="index-tab-muts" class="index-tab-btn" type="button" data-tab="muts">MUTATIONS (30)</button>
+              <button id="index-tab-syns" class="index-tab-btn" type="button" data-tab="syns">SYNERGIES (10)</button>
               <button id="index-tab-fam" class="index-tab-btn" type="button" data-tab="fam">FAMILIES &amp; KEY</button>
             </div>
             <div id="index-mut-controls" class="index-mut-controls hidden">
               <div id="index-fam-filters" class="index-fam-filters"></div>
-              <input id="index-search" class="index-search" type="text" placeholder="Search 60 mutations..." autocomplete="off" />
+              <input id="index-search" class="index-search" type="text" placeholder="Search 30 mutations..." autocomplete="off" />
             </div>
             <div id="index-body" class="index-body"></div>
             <div id="index-detail" class="index-detail hidden"></div>
@@ -429,7 +430,7 @@
         <!-- Game Over Overlay -->
         <div id="gameover-overlay" class="end-overlay hidden" role="dialog" aria-label="Crown Shattered">
           <div class="overlay-card">
-            <div class="overlay-tag tag-crimson">VESSEL DESTROYED</div>
+            <div class="overlay-tag tag-crimson">PULSE TRANSFERRED</div>
             <h2 class="overlay-title">CROWN SHATTERED</h2>
             <div class="overlay-stats">
               <div class="stat-row"><span>FINAL SCORE</span><strong><span id="go-score">0</span> <span id="go-nb-score" class="new-best hidden">NEW BEST</span></strong></div>
@@ -440,7 +441,7 @@
               <div class="stat-row"><span>CROWN SHARDS</span><strong id="go-crown-shards" class="chain-val">+0</strong></div>
             </div>
             <div class="pause-actions">
-              <button id="retry-btn" class="overlay-btn" type="button">RETRY RUN [R / SPACE]</button>
+              <button id="retry-btn" class="overlay-btn" type="button">[R] PULL AGAIN</button>
               <button id="go-title-btn" class="overlay-btn dark-btn" type="button">RETURN TO TITLE</button>
             </div>
           </div>
@@ -449,8 +450,9 @@
         <!-- Victory Overlay (CROWN CLAIMED) -->
         <div id="victory-overlay" class="end-overlay hidden" role="dialog" aria-label="Crown Claimed">
           <div class="overlay-card">
-            <div class="overlay-tag tag-gold">ARBITER SHATTERED // ACT I</div>
-            <h2 class="overlay-title">CROWN CLAIMED</h2>
+            <div id="vic-tag" class="overlay-tag tag-gold">CLIMB COMPLETE</div>
+            <h2 id="vic-title" class="overlay-title">CROWN CLAIMED</h2>
+            <div id="vic-pulse-line" class="vic-pulse-line" style="font-size:10px;opacity:0.78;margin-bottom:8px;letter-spacing:0.06em;"></div>
             <div class="overlay-stats">
               <div class="stat-row"><span>SCORE</span><strong><span id="vic-score">0</span> <span id="vic-nb-score" class="new-best hidden">NEW BEST</span></strong></div>
               <div class="stat-row"><span>CLEAR TIME</span><strong><span id="vic-time">0.0s</span> <span id="vic-nb-time" class="new-best hidden">NEW BEST</span></strong></div>
@@ -470,7 +472,7 @@
         <!-- Backtick (`) Debug Console Overlay -->
         <div id="debug-console" class="debug-console hidden" role="dialog" aria-label="Debug Console">
           <div class="debug-header">
-            <span>CROWN TERMINAL // v2.7.3</span>
+            <span>CROWN TERMINAL // v3.0.0</span>
             <span class="debug-hint">TAB AUTOCOMPLETE · ESC CLOSE</span>
           </div>
           <div id="debug-log" class="debug-log"></div>
@@ -536,7 +538,7 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">MIDNIGHT ZINE // v2.7.3</div>
+        <div class="arena-spec">MIDNIGHT ZINE // v3.0.0</div>
       </div>
     </aside>
   </div>

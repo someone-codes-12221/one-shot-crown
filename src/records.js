@@ -20,6 +20,7 @@ function createDefaultRecords() {
     bestParryChain: 0,
     fastestBossClearSec: null,
     totalRuns: 0,
+    totalDeaths: 0,
     bossClears: 0,
     daily: {
       dateKey: getTodayDateKey(),
@@ -321,6 +322,11 @@ export function createRecordsManager() {
     if (changed) save();
   }
 
+  function recordDeath() {
+    records.totalDeaths = (records.totalDeaths || 0) + 1;
+    save();
+  }
+
   function unlockAllPalettes() {
     unlocks.palettes = { obsidian: true, papercut: true, acid: true, gilded: true, monolith_gold: true };
     saveUnlocks();
@@ -350,5 +356,6 @@ export function createRecordsManager() {
     unlockAllDossier,
     resetDossier,
     markIndexSeen,
+    recordDeath,
   };
 }

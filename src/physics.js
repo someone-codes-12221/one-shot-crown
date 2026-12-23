@@ -1410,3 +1410,312 @@ export function castAimRay(
     seg: bestSeg,
   };
 }
+
+export function isPointInCensorFog(x, y, enemies = []) {
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e || e.dead || e.hp <= 0 || e.type !== 'CENSOR') continue;
+    const dx = x - e.x;
+    const dy = y - e.y;
+    const dist = Math.hypot(dx, dy);
+    const maxR = e.fogRadius || 230;
+    if (dist > maxR) continue;
+    if (dist < 24) return true;
+    const ang = Math.atan2(dy, dx);
+    let diff = ang - (e.facing || 0);
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    if (Math.abs(diff) <= (e.fogHalfAngle || 0.58)) return true;
+  }
+  return false;
+}
+
+export function castPlayerAimRay(
+  startX,
+  startY,
+  angle,
+  playerRadius = 15,
+  segments = WALL_SEGMENTS,
+  enemies = [],
+  showSecondBounce = false
+) {
+  const first = castAimRay(startX, startY, angle, playerRadius, segments);
+  if (!first) return null;
+
+  const jammed = isPointInCensorFog(startX, startY, enemies);
+  if (jammed) {
+    return { ...first, jammed: true };
+  }
+
+  if (showSecondBounce) {
+    const reflectAngle = Math.atan2(first.reflectY, first.reflectX);
+    const second = castAimRay(
+      first.hitX + first.reflectX * 2,
+      first.hitY + first.reflectY * 2,
+      reflectAngle,
+      playerRadius,
+      segments
+    );
+    if (second) {
+      return {
+        ...first,
+        jammed: false,
+        hit2X: second.hitX,
+        hit2Y: second.hitY,
+        reflect2X: second.reflectX,
+        reflect2Y: second.reflectY,
+      };
+    }
+  }
+
+  return { ...first, jammed: false };
+}
+
+function distPointToSegSq(px, py, ax, ay, bx, by) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const wx = px - ax;
+  const wy = py - ay;
+  const c1 = wx * vx + wy * vy;
+  if (c1 <= 0) return wx * wx + wy * wy;
+  const c2 = vx * vx + vy * vy;
+  if (c2 <= c1) {
+    const dx = px - bx;
+    const dy = py - by;
+    return dx * dx + dy * dy;
+  }
+  const b = c1 / c2;
+  const projX = ax + b * vx;
+  const projY = ay + b * vy;
+  const dx = px - projX;
+  const dy = py - projY;
+  return dx * dx + dy * dy;
+}
+
+export function stepPlayerProjectile(player, dt, context = {}, callbacks = {}) {
+  if (!player || !player.alive) return;
+  const {
+    segments = WALL_SEGMENTS,
+    enemies = [],
+    mageOrbs = [],
+    kegs = [],
+    prisms = [],
+    warpSlits = [],
+    boss = null,
+    wallWhipMult = 1.0,
+    wideClashBonus = 0,
+    slitSurgeMult = 1.0,
+    hotDragRate = 0.65,
+  } = context;
+
+  const speed = Math.hypot(player.vx, player.vy);
+  if (!Number.isFinite(speed) || speed < 1) {
+    player.vx = 0;
+    player.vy = 0;
+    player.isHot = false;
+    return;
+  }
+
+  // Lodestone gravity curve while flying
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e || e.dead || e.hp <= 0 || e.type !== 'LODESTONE') continue;
+    const dx = e.x - player.x;
+    const dy = e.y - player.y;
+    const dist = Math.hypot(dx, dy);
+    const pullR = e.gravityRadius || 165;
+    if (dist > 14 && dist < pullR) {
+      const strength = (1 - dist / pullR) * (e.gravityStrength || 1350);
+      player.vx += (dx / dist) * strength * dt;
+      player.vy += (dy / dist) * strength * dt;
+      // Preserve speed magnitude
+      const newSpd = Math.hypot(player.vx, player.vy) || 1;
+      player.vx = (player.vx / newSpd) * speed;
+      player.vy = (player.vy / newSpd) * speed;
+    }
+  }
+
+  const totalDist = speed * dt;
+  const steps = Math.max(1, Math.min(12, Math.ceil(totalDist / 10)));
+  const subDt = dt / steps;
+  const r = player.radius || 15;
+  const hitEnemiesThisStep = new Set();
+
+  for (let s = 0; s < steps; s++) {
+    player.x += player.vx * subDt;
+    player.y += player.vy * subDt;
+    player.totalFlightDist = (player.totalFlightDist || 0) + speed * subDt;
+
+    // 1. Wall-Warp Slits
+    if (warpSlits && warpSlits.length > 0 && (player._slitCooldown || 0) <= 0) {
+      for (let i = 0; i < warpSlits.length; i++) {
+        const slit = warpSlits[i];
+        if (!slit || !slit.partner) continue;
+        const distSq = distPointToSegSq(player.x, player.y, slit.ax, slit.ay, slit.bx, slit.by);
+        if (distSq <= (r + 8) * (r + 8)) {
+          const p = slit.partner;
+          const midX = (p.ax + p.bx) * 0.5;
+          const midY = (p.ay + p.by) * 0.5;
+          player.x = midX + (p.nx || 0) * (r + 12);
+          player.y = midY + (p.ny || 0) * (r + 12);
+          if (slitSurgeMult > 1) {
+            player.vx *= slitSurgeMult;
+            player.vy *= slitSurgeMult;
+          }
+          player._slitCooldown = 0.14;
+          callbacks.onSlitWarp?.(player, slit);
+          break;
+        }
+      }
+    }
+
+    // 2. Wall Ricochets
+    let bouncedSeg = null;
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      const distSq = distPointToSegSq(player.x, player.y, seg.ax, seg.ay, seg.bx, seg.by);
+      if (distSq < r * r) {
+        const vDotN = player.vx * seg.nx + player.vy * seg.ny;
+        if (vDotN < 0) {
+          player.vx -= 2 * vDotN * seg.nx;
+          player.vy -= 2 * vDotN * seg.ny;
+          if (wallWhipMult > 1) {
+            player.vx *= wallWhipMult;
+            player.vy *= wallWhipMult;
+          }
+          player.bouncesThisFlight = (player.bouncesThisFlight || 0) + 1;
+          player.facingAngle = Math.atan2(player.vy, player.vx);
+          bouncedSeg = seg;
+        }
+        const dist = Math.sqrt(distSq) || 0.001;
+        const push = r - dist + 0.5;
+        player.x += seg.nx * push;
+        player.y += seg.ny * push;
+      }
+    }
+    if (bouncedSeg) {
+      callbacks.onWallBounce?.(player, bouncedSeg);
+    }
+
+    // 3. Split Prisms
+    for (let i = 0; i < prisms.length; i++) {
+      const prism = prisms[i];
+      if (!prism || prism.cooldown > 0) continue;
+      if (Math.hypot(player.x - prism.x, player.y - prism.y) <= r + (prism.radius || 16)) {
+        prism.cooldown = 0.55;
+        callbacks.onPrismSplit?.(player, prism);
+      }
+    }
+
+    // 4. Crimson Kegs
+    for (let i = 0; i < kegs.length; i++) {
+      const keg = kegs[i];
+      if (!keg || keg.detonated) continue;
+      if (Math.hypot(player.x - keg.x, player.y - keg.y) <= r + (keg.radius || 16)) {
+        callbacks.onKegHit?.(player, keg);
+      }
+    }
+
+    // 5. Weaver Tripwires
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || e.dead || e.hp <= 0 || e.type !== 'WEAVER' || !e.wireTarget) continue;
+      const distSq = distPointToSegSq(player.x, player.y, e.x, e.y, e.wireTarget.x, e.wireTarget.y);
+      if (distSq <= (r + 4) * (r + 4)) {
+        player.breath = 0;
+        callbacks.onWireCut?.(player, e);
+      }
+    }
+
+    // 6. Enemy Orbs (Head-On Clash)
+    for (let i = mageOrbs.length - 1; i >= 0; i--) {
+      const orb = mageOrbs[i];
+      if (!orb || orb.dead) continue;
+      const clashR = r + (orb.radius || 8) + wideClashBonus;
+      if (Math.hypot(player.x - orb.x, player.y - orb.y) <= clashR) {
+        orb.dead = true;
+        callbacks.onClash?.(player, orb, 'orb');
+      }
+    }
+
+    // 7. Enemies
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || e.dead || e.hp <= 0 || hitEnemiesThisStep.has(e)) continue;
+      const dist = Math.hypot(player.x - e.x, player.y - e.y);
+      const hitR = r + (e.radius || 14) + (e.lungeActive ? wideClashBonus : 0);
+      if (dist > hitR) continue;
+      hitEnemiesThisStep.add(e);
+
+      // Fencer Head-On Clash
+      if (e.type === 'FENCER' && (e.lungeActive || e.state === 'WINDUP')) {
+        callbacks.onClash?.(player, e, 'fencer');
+        continue;
+      }
+
+      // Bastion Front Shield check
+      if (e.type === 'BASTION' && e.shieldIntact !== false && (player.chainVelocity || 0) < 3 && (player.bouncesThisFlight || 0) === 0) {
+        const hitDirX = (player.x - e.x) / (dist || 1);
+        const hitDirY = (player.y - e.y) / (dist || 1);
+        const frontDot = hitDirX * Math.cos(e.facing || 0) + hitDirY * Math.sin(e.facing || 0);
+        if (frontDot > 0.25) {
+          const nx = Math.cos(e.facing || 0);
+          const ny = Math.sin(e.facing || 0);
+          const vDot = player.vx * nx + player.vy * ny;
+          if (vDot < 0) {
+            player.vx -= 2 * vDot * nx;
+            player.vy -= 2 * vDot * ny;
+          }
+          callbacks.onEnemyDeflect?.(player, e, 'bastion');
+          continue;
+        }
+      }
+
+      // Mirrorback 0-bounce 90° deflect
+      if (e.type === 'MIRRORBACK' && (player.bouncesThisFlight || 0) === 0) {
+        const oldVx = player.vx;
+        player.vx = -player.vy;
+        player.vy = oldVx;
+        player.facingAngle = Math.atan2(player.vy, player.vx);
+        callbacks.onEnemyDeflect?.(player, e, 'mirrorback');
+        continue;
+      }
+
+      // Thorn spike counter
+      if (e.type === 'THORN' && e.thorny && (player.chainVelocity || 0) < 3) {
+        player.vx *= -0.45;
+        player.vy *= -0.45;
+        player.chainVelocity = Math.max(0, (player.chainVelocity || 0) - 1);
+        callbacks.onEnemyDeflect?.(player, e, 'thorn');
+        continue;
+      }
+
+      callbacks.onEnemyHit?.(player, e);
+    }
+
+    // 8. Boss Collision
+    if (boss && boss.active && boss.hp > 0) {
+      const bDist = Math.hypot(player.x - boss.x, player.y - boss.y);
+      if (bDist <= r + (boss.radius || 32)) {
+        callbacks.onBossHit?.(player, boss);
+      }
+    }
+  }
+
+  if ((player._slitCooldown || 0) > 0) {
+    player._slitCooldown = Math.max(0, player._slitCooldown - dt);
+  }
+
+  // Smooth exponential deceleration
+  const drag = Math.exp(-hotDragRate * dt);
+  player.vx *= drag;
+  player.vy *= drag;
+  player.flightTime = (player.flightTime || 0) + dt;
+  if (player.hotTimer > 0) {
+    player.hotTimer = Math.max(0, player.hotTimer - dt);
+  }
+  const postSpeed = Math.hypot(player.vx, player.vy);
+  if (postSpeed < 220 || player.hotTimer <= 0) {
+    player.isHot = false;
+  }
+}
