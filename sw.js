@@ -1,4 +1,4 @@
-const CACHE_NAME = 'oneshot-crown-v2.0.0c';
+const CACHE_NAME = 'oneshot-crown-v2.0.0d';
 const PRECACHE_URLS = [
   './',
   './index.html',

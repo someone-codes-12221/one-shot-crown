@@ -37,7 +37,7 @@ import {
   createInkShardsLayer,
   createRoomDoorsLayer,
   createBlackMarketLayer,
-} from './sprites.js?v=2.0.0b';
+} from './sprites.js?v=2.0.0d';
 import { createBossRig } from './bossVisuals.js';
 import { createArbiterBoss } from './boss.js';
 import { createInputController } from './input.js';
@@ -69,8 +69,8 @@ import { createFxManager } from './fx.js';
 import { createAudioEngine } from './audio.js';
 import { createMusicEngine } from './music.js';
 import { createHookBus } from './hooks.js';
-import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js?v=2.0.0c';
-import { createDraftAndHudUI } from './ui.js?v=2.0.0c';
+import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js?v=2.0.0d';
+import { createDraftAndHudUI } from './ui.js?v=2.0.0d';
 import { createDebugConsole } from './debugConsole.js';
 import { createRunRNG } from './rng.js';
 import { createRecordsManager } from './records.js';

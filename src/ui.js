@@ -830,7 +830,6 @@ export function createDraftAndHudUI(callbacks = {}) {
 
   function setCombatHudVisible(visible) {
     mobileHudEl?.classList.toggle('hidden', !visible);
-    mobileMutsEl?.classList.toggle('hidden', !visible);
     if (!visible) bossHudEl?.classList.add('hidden');
   }
 
