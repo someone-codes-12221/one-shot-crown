@@ -1,4 +1,4 @@
-# ONE-SHOT CROWN — Living Architecture & Rules (`v2.8.1`)
+# ONE-SHOT CROWN — Living Architecture & Rules (`v2.7.3`)
 
 ## 1. Tech Stack & Strict Invariants
 - **Runtime:** Pure ES Modules served directly from `index.html` (zero build step, GitHub Pages ready with `./` relative paths and `.nojekyll`).

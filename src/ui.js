@@ -2,15 +2,14 @@ import gsap from 'gsap';
 import { getDraftRoomsForLoop, COLORS } from './config.js';
 import { CROWNS, CROWN_ORDER, getCrownDef } from './crowns.js';
 import { DECREES, DECREE_ORDER, computeRunScoreMultiplier } from './decrees.js';
-import { getReadySynergyForCard, SYNERGIES, SYNERGY_ORDER, findDuoForFamilies } from './synergies.js?v=2.8.1';
-import { MUTATIONS, MUTATION_BY_ID, getMutationLevelBreakdown } from './mutations.js?v=2.8.1';
-import { FAMILIES, FAMILY_ORDER, getActiveResonances, getFamilyCounts } from './families.js?v=2.8.1';
+import { getReadySynergyForCard, SYNERGIES, SYNERGY_ORDER, findDuoForFamilies } from './synergies.js?v=2.7.3';
+import { MUTATIONS, MUTATION_BY_ID, getMutationLevelBreakdown } from './mutations.js?v=2.7.3';
+import { FAMILIES, FAMILY_ORDER, getActiveResonances, getFamilyCounts } from './families.js?v=2.7.3';
 import { PALETTES, PALETTE_ORDER, getPaletteDef, applyPaletteToDocument } from './palettes.js';
 import { DOSSIER_ENTRIES, DOSSIER_ORDER } from './dossier.js';
 import { CURRENT_VERSION, PATCH_NOTES } from './changelog.js';
-import { ALTAR_ORDER, ALTAR_UPGRADES, ALTAR_SECTORS } from './altar.js?v=2.8.1';
+import { ALTAR_ORDER, ALTAR_UPGRADES, ALTAR_SECTORS } from './altar.js';
 import { createAltarCanvasController } from './altarCanvas.js';
-import { MAP_NODE_META } from './actMap.js';
 
 const SEEN_PATCH_KEY = 'osc_seen_patch_version';
 
@@ -616,40 +615,8 @@ export function createDraftAndHudUI(callbacks = {}) {
 
   altarZoomResetBtn?.addEventListener('click', () => altarCanvasCtrl.resetView());
 
-  const altarBorrowBtn = document.getElementById('altar-borrow-btn');
-  const vicTagEl = document.getElementById('vic-tag');
-  const vicTitleEl = document.getElementById('vic-title');
-  const vicPulseLineEl = document.getElementById('vic-pulse-line');
-
-  altarBorrowBtn?.addEventListener('click', () => {
-    if (!altarMgrRef) return;
-    altarMgrRef.setEnabled(!altarMgrRef.isEnabled());
-    syncBorrowBtn();
-  });
-
-  function syncBorrowBtn() {
-    if (!altarBorrowBtn || !altarMgrRef) return;
-    const on = altarMgrRef.isEnabled();
-    altarBorrowBtn.textContent = on ? 'BORROW: ON' : 'BORROW: OFF';
-    altarBorrowBtn.style.color = on ? '' : '#38BDF8';
-    altarBorrowBtn.style.borderColor = on ? '' : '#38BDF8';
-  }
-
-  function setVictoryOutcome(isTrueClear = false) {
-    if (isTrueClear) {
-      if (vicTagEl) vicTagEl.textContent = 'UNBORROWED CLIMB';
-      if (vicTitleEl) vicTitleEl.textContent = 'BOTH OUT';
-      if (vicPulseLineEl) vicPulseLineEl.textContent = 'the hands grip the lip and climb beside you.';
-    } else {
-      if (vicTagEl) vicTagEl.textContent = 'CLIMB COMPLETE';
-      if (vicTitleEl) vicTitleEl.textContent = 'CROWN CLAIMED';
-      if (vicPulseLineEl) vicPulseLineEl.textContent = 'you made it. i can rest now.';
-    }
-  }
-
   function openAltar() {
     altarOpen = true;
-    syncBorrowBtn();
     renderChiselTray();
     modalAltar?.classList.remove('hidden');
     altarCanvasCtrl.start();
@@ -1657,82 +1624,6 @@ export function createDraftAndHudUI(callbacks = {}) {
     gameoverOverlay?.classList.remove('dock-top', 'dock-bottom');
   }
 
-  const actMapOverlay = document.getElementById('act-map-overlay');
-  const actMapSubtitle = document.getElementById('act-map-subtitle');
-  const actMapSvg = document.getElementById('act-map-svg');
-  const actMapNodesEl = document.getElementById('act-map-nodes');
-  let actMapOpen = false;
-
-  function closeActMap() {
-    actMapOpen = false;
-    actMapOverlay?.classList.add('hidden');
-  }
-
-  function openActMap(actMap, loopCount = 1, onSelectNode = null) {
-    if (!actMap || !actMapOverlay || !actMapSvg || !actMapNodesEl) return;
-    actMapOpen = true;
-    const actTitle = loopCount === 1 ? 'ACT I // THE THRESHOLD' : loopCount === 2 ? 'ACT II // THE FRACTURE' : `LOOP ${loopCount}`;
-    if (actMapSubtitle) actMapSubtitle.textContent = `${actTitle} — PICK YOUR NEXT NODE`;
-
-    const reachableIds = new Set(actMap.getReachableNextNodes().map((n) => n.id));
-    const visitedSet = new Set(actMap.visitedIds || []);
-    const rowY = (r) => 92 - (r / 9) * 84; // R01 at bottom (92%), R10 Boss at top (8%)
-
-    let svgHtml = '';
-    for (let r = 0; r < actMap.rows.length - 1; r++) {
-      for (const n of actMap.rows[r]) {
-        const y1 = rowY(n.row);
-        for (const nextId of n.nextIds) {
-          const target = actMap.getNodeById(nextId);
-          if (!target) continue;
-          const y2 = rowY(target.row);
-          const isReachEdge = n.id === actMap.currentNodeId && reachableIds.has(target.id);
-          const isVisitedEdge = visitedSet.has(n.id) && visitedSet.has(target.id);
-          const stroke = isReachEdge ? '#38BDF8' : isVisitedEdge ? '#F5B841' : 'rgba(244,244,240,0.22)';
-          const width = isReachEdge ? '1.1' : isVisitedEdge ? '0.8' : '0.45';
-          const dash = isReachEdge || isVisitedEdge ? '' : 'stroke-dasharray="1.6 1.6"';
-          svgHtml += `<line x1="${n.xPct}" y1="${y1}" x2="${target.xPct}" y2="${y2}" stroke="${stroke}" stroke-width="${width}" ${dash} />`;
-        }
-      }
-    }
-    actMapSvg.innerHTML = svgHtml;
-
-    actMapNodesEl.innerHTML = '';
-    for (let r = 0; r < actMap.rows.length; r++) {
-      for (const n of actMap.rows[r]) {
-        const meta = MAP_NODE_META[n.type] || MAP_NODE_META.mutation;
-        const isCurrent = n.id === actMap.currentNodeId;
-        const isVisited = visitedSet.has(n.id);
-        const isReachable = reachableIds.has(n.id);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'act-map-node';
-        if (isVisited) btn.classList.add('is-visited');
-        if (isCurrent) btn.classList.add('is-current');
-        if (isReachable) btn.classList.add('is-reachable');
-        btn.style.left = `${n.xPct}%`;
-        btn.style.top = `${rowY(n.row)}%`;
-        btn.style.setProperty('--node-color', meta.color);
-        btn.disabled = !isReachable;
-        const rNum = (loopCount - 1) * 10 + n.roomNum;
-        const rTag = `R${String(rNum).padStart(2, '0')}`;
-        btn.innerHTML = `
-          <div class="act-map-node-top"><span>${meta.icon}</span><span>${rTag} ${meta.label}</span></div>
-          <div class="act-map-node-sub">${isCurrent ? 'CLEARED' : meta.sub}</div>
-        `;
-        if (isReachable) {
-          btn.addEventListener('click', () => {
-            closeActMap();
-            onSelectNode?.(n);
-          });
-        }
-        actMapNodesEl.appendChild(btn);
-      }
-    }
-
-    actMapOverlay.classList.remove('hidden');
-  }
-
   function setGodBadge(visible) {
     godBadgeEl?.classList.toggle('hidden', !visible);
   }
@@ -1764,12 +1655,8 @@ export function createDraftAndHudUI(callbacks = {}) {
     openIndex,
     closeIndex,
     isIndexOpen: () => indexOpen,
-    openActMap,
-    closeActMap,
-    isActMapOpen: () => actMapOpen,
     updateShardsHud,
     updateGuardHud,
-    setVictoryOutcome,
     setCrownShardsEarned,
     syncRecords,
     setDailyModeBadge,

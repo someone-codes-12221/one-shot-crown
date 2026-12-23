@@ -1,47 +1,55 @@
 export const FAMILIES = {
-  STILLNESS: {
-    id: 'STILLNESS',
-    name: 'STILLNESS // BREATH',
-    short: 'STILLNESS',
-    color: '#F4F4F0',
-    res2Desc: '2+ STILLNESS: Aiming slows enemy projectiles an extra 50%.',
-    res4Desc: '4+ STILLNESS: Holding for 0.6s guarantees your next Launch is a Crit.',
-  },
-  IGNITION: {
-    id: 'IGNITION',
-    name: 'IGNITION // SNAP',
-    short: 'IGNITION',
-    color: '#FB7185',
-    res2Desc: '2+ IGNITION: Launch speed +15%.',
-    res4Desc: '4+ IGNITION: First 0.15s of every launch is completely Invulnerable.',
-  },
-  RICOCHET: {
-    id: 'RICOCHET',
-    name: 'RICOCHET // BANK',
-    short: 'RICOCHET',
+  VOLT: {
+    id: 'VOLT',
+    name: 'VOLT // STATIC',
+    short: 'VOLT',
     color: '#38BDF8',
-    res2Desc: '2+ RICOCHET: Every wall bounce refills +12% Breath Ring.',
-    res4Desc: '4+ RICOCHET: Your first bounce per launch leaves a mini Split Prism for 3s.',
+    res2Desc: '2+ VOLT: Lightning arcs reach +30% further.',
+    res4Desc: '4+ VOLT: Every 3rd wall bounce emits a room-wide static pulse stripping mage orbs.',
   },
-  CARNAGE: {
-    id: 'CARNAGE',
-    name: 'CARNAGE // SLICE',
-    short: 'CARNAGE',
-    color: '#F5B841',
-    res2Desc: '2+ CARNAGE: Corpses launch forward with knockback.',
-    res4Desc: '4+ CARNAGE: Multi-kills (2+ in one launch) immediately refill 100% Breath Ring.',
+  PRISM: {
+    id: 'PRISM',
+    name: 'PRISM // GLASS',
+    short: 'PRISM',
+    color: '#E2E8F0',
+    res2Desc: '2+ PRISM: All phantom shards gain +1 wall bounce.',
+    res4Desc: '4+ PRISM: Phantom shards crack Aegis shields & deal full damage to Crucibles.',
   },
-  CLASH: {
-    id: 'CLASH',
-    name: 'CLASH // IMPACT',
-    short: 'CLASH',
+  PYRO: {
+    id: 'PYRO',
+    name: 'PYRO // CINDER',
+    short: 'PYRO',
+    color: '#FB7185',
+    res2Desc: '2+ PYRO: Explosions gain +20% enemy blast radius.',
+    res4Desc: '4+ PYRO: First blast kill each room spawns a fresh Crimson Keg.',
+  },
+  TEMPO: {
+    id: 'TEMPO',
+    name: 'TEMPO // BLADE',
+    short: 'TEMPO',
     color: '#E63946',
-    res2Desc: '2+ CLASH: Clashing jumps Chain Velocity by +2.',
-    res4Desc: '4+ CLASH: Clashing resets Crimson Rally timer & grants 0.5s invulnerability.',
+    res2Desc: '2+ TEMPO: Parry Chain grace timer extends +1.5s.',
+    res4Desc: '4+ TEMPO: At x5+ Chain, +15% Parry ring & instant Dash trim on kills.',
+  },
+  GREED: {
+    id: 'GREED',
+    name: 'GREED // GILD',
+    short: 'GREED',
+    color: '#F5B841',
+    res2Desc: '2+ GREED: All Ink Shard drops +20%.',
+    res4Desc: '4+ GREED: Shards magnet-pull 2x faster & +1% bullet speed per 10 Shards picked up.',
+  },
+  HEX: {
+    id: 'HEX',
+    name: 'HEX // VOID',
+    short: 'HEX',
+    color: '#A78BFA',
+    res2Desc: '2+ HEX: Bullets exiting Wall-Warp Slits travel +15% faster.',
+    res4Desc: '4+ HEX: Each Cursed Decree grants +15% Shard drops & +1 Gilded Guard per Act.',
   },
 };
 
-export const FAMILY_ORDER = ['STILLNESS', 'IGNITION', 'RICOCHET', 'CARNAGE', 'CLASH'];
+export const FAMILY_ORDER = ['VOLT', 'PRISM', 'PYRO', 'TEMPO', 'GREED', 'HEX'];
 
 export function getFamilyCounts(ownedIds = [], mutationById = {}) {
   const counts = {};

@@ -1,35 +1,6 @@
-export const CURRENT_VERSION = 'v3.0.0';
+export const CURRENT_VERSION = 'v2.7.3';
 
 export const PATCH_NOTES = [
-  {
-    version: 'v3.0.0',
-    title: 'YOU ARE THE BULLET',
-    tag: 'MAJOR // OVERHAUL',
-    changes: [
-      'Rebuilt combat around unified Hold-to-Slow-Mo -> Aim -> Snap-Launch with the Breath Ring, HOT vs COLD momentum, and Head-On Clashes.',
-      'Replaced the enemy roster with 12 new archetypes across Act I (Husk, Bastion, Fencer, Censor, Leech, Bell) and Act II (Thorn, Lodestone, Mirrorback, Slit Stalker, Pyre Runner, Weaver), plus reworked Arbiter Clash Core and Rift Warden Seam fights.',
-      'Rebuilt the Fractured Monolith into 25 cohesive You-Are-The-Bullet plates across 5 sectors (Lung, Pulse, Rib, Vein, Debt) and streamlined Mutations to 30 Trigger-Family cards + 10 Cross-Family Duos.',
-      'Replaced the physical 2-door exit with a Peglin-style branching Act Map (choose your connected route across Skirmish, Vault, Shrine, Black Market, and Boss nodes).',
-    ],
-  },
-  {
-    version: 'v2.8.1',
-    title: 'ALTAR API & CACHE SYNC FIX',
-    tag: 'FIX // ALTAR',
-    changes: [
-      'Fixed altarMgr.getState crash and bumped module cache-busters (?v=2.8.1) so Altar & Borrowed Pulse state load cleanly.',
-    ],
-  },
-  {
-    version: 'v2.8.0',
-    title: 'THE BORROWED PULSE & ACT ARENA IDENTITIES',
-    tag: 'ATMOSPHERE // ARENAS',
-    changes: [
-      'Added Act Visual Identities (Act I: The Drafting Floor, Act II: The Folded Press, Loop 3+: The Acid Bath) and Special Room overrides for Vault, Market, and Shrine rooms.',
-      'Added Phase-Reactive Boss Arenas: Room 10 (The Guillotine Desk) with Y-tracking cutter needles & Phase 3 floor slashes, and Room 20 (The Misregister) with Slit Rails & Phase 2 off-register wall borders.',
-      'Added Chamfered Cut, The Gutter, and Octagon Press arena footprints, plus BORROW: ON / OFF toggle in the Ink Altar and reactive Broker & Boss lines.',
-    ],
-  },
   {
     version: 'v2.7.3',
     title: 'VEX BULLET CAPTURE & RELEASE FIX',

@@ -172,120 +172,6 @@ export function buildArenaContainer(renderer = null) {
   romanText.alpha = 0.06;
   floorContainer.addChild(romanText);
 
-  const themeGfx = new PIXI.Graphics();
-  const marginGfx = new PIXI.Graphics();
-  floorContainer.addChild(themeGfx);
-  container.addChild(marginGfx);
-
-  let currentRoomTheme = { loopCount: 1, roomNum: 1, isVault: false, isMarket: false, isShrine: false, isBoss: false };
-
-  function setRoomTheme(opts = {}) {
-    currentRoomTheme = { ...currentRoomTheme, ...opts };
-    themeGfx.clear();
-    const { loopCount, isVault, isMarket, isShrine, isBoss } = currentRoomTheme;
-
-    if (isShrine) {
-      themeGfx.rect(22, 92, 496, 844).stroke({ width: 3.5, color: 0xF4F4F0, alpha: 0.72 });
-      themeGfx.circle(270, 480, 96).stroke({ width: 1.5, color: 0xF4F4F0, alpha: 0.14 });
-      return;
-    }
-    if (isVault) {
-      themeGfx.rect(22, 92, 496, 844).stroke({ width: 3.5, color: COLORS.tier3, alpha: 0.65 });
-      themeGfx.rect(28, 98, 484, 832).stroke({ width: 1.5, color: COLORS.tier3, alpha: 0.35 });
-    }
-    if (isMarket) {
-      themeGfx.rect(22, 92, 496, 844).fill({ color: 0x030305, alpha: 0.42 });
-      return;
-    }
-
-    if (loopCount === 1) {
-      // Act I: THE DRAFTING FLOOR (+ alignment crosses & fold creases, <10% alpha)
-      for (const cx of [145, 270, 395]) {
-        for (const cy of [270, 480, 690]) {
-          themeGfx.moveTo(cx - 8, cy).lineTo(cx + 8, cy).moveTo(cx, cy - 8).lineTo(cx, cy + 8);
-        }
-      }
-      themeGfx.stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.08 });
-      if (isBoss) {
-        // Room 10: THE GUILLOTINE DESK caliper dial
-        themeGfx.circle(270, 480, 140).stroke({ width: 1.5, color: COLORS.playerArmor, alpha: 0.09 });
-        themeGfx.moveTo(190, 400).lineTo(350, 560).moveTo(350, 400).lineTo(190, 560).stroke({ width: 2, color: COLORS.playerArmor, alpha: 0.07 });
-      }
-    } else if (loopCount === 2) {
-      // Act II: THE FOLDED PRESS (dashed spine crease + registration marks)
-      themeGfx.rect(22, 92, 496, 844).fill({ color: 0x0B0D14, alpha: 0.25 });
-      for (let sy = 104; sy < 928; sy += 24) {
-        themeGfx.moveTo(270, sy).lineTo(270, Math.min(928, sy + 12));
-      }
-      themeGfx.stroke({ width: 1.5, color: 0x38BDF8, alpha: 0.10 });
-      for (const [rx, ry] of [[80, 220], [460, 220], [80, 780], [460, 780]]) {
-        themeGfx.circle(rx, ry, 10).moveTo(rx - 14, ry).lineTo(rx + 14, ry).moveTo(rx, ry - 14).lineTo(rx, ry + 14);
-      }
-      themeGfx.stroke({ width: 1, color: 0x38BDF8, alpha: 0.11 });
-    } else {
-      // Loop 3+: THE ACID BATH (burnt-ochre grid)
-      themeGfx.rect(22, 92, 496, 844).fill({ color: 0x040302, alpha: 0.35 });
-      for (let gy = 140; gy < 920; gy += 80) {
-        themeGfx.moveTo(26, gy).lineTo(514, gy);
-      }
-      themeGfx.stroke({ width: 1, color: COLORS.coreAccent, alpha: 0.08 });
-    }
-  }
-
-  function renderBackdropMotion(elapsed, bossY = 200, bossPhase = 1, bossArchetype = 'arbiter', styleRank = 'C') {
-    marginGfx.clear();
-    const { loopCount, isBoss } = currentRoomTheme;
-
-    if (loopCount === 1) {
-      // Outer margin vernier ticks sliding along top & bottom outside walls
-      const off = (elapsed * 18) % 32;
-      for (let tx = 24 + off; tx < 516; tx += 32) {
-        marginGfx.moveTo(tx, 84).lineTo(tx, 90).moveTo(tx, 938).lineTo(tx, 944);
-      }
-      marginGfx.stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.18 });
-      if (isBoss && bossArchetype === 'arbiter') {
-        // Paper-cutter measurement needles tracking Arbiter Y outside walls
-        const ny = Math.max(100, Math.min(920, bossY));
-        marginGfx.poly([12, ny - 6, 20, ny, 12, ny + 6]).fill({ color: bossPhase >= 2 ? COLORS.tier3 : COLORS.playerArmor, alpha: 0.85 });
-        marginGfx.poly([528, ny - 6, 520, ny, 528, ny + 6]).fill({ color: bossPhase >= 2 ? COLORS.tier3 : COLORS.playerArmor, alpha: 0.85 });
-        if (bossPhase >= 2) {
-          // Crimson corner crop-marks
-          marginGfx.moveTo(22, 114).lineTo(22, 92).lineTo(44, 92)
-            .moveTo(496, 92).lineTo(518, 92).lineTo(518, 114)
-            .moveTo(22, 914).lineTo(22, 936).lineTo(44, 936)
-            .moveTo(496, 936).lineTo(518, 936).lineTo(518, 914)
-            .stroke({ width: 3, color: COLORS.tier3, alpha: 0.78 });
-        }
-      }
-    } else if (loopCount === 2) {
-      // Counter-rotating registration crosshairs outside arena frame
-      const ang = elapsed * 0.45;
-      for (const [cx, cy, s] of [[11, 200, 1], [529, 760, -1]]) {
-        marginGfx.circle(cx, cy, 8).stroke({ width: 1, color: 0x38BDF8, alpha: 0.25 });
-        marginGfx
-          .moveTo(cx - Math.cos(ang * s) * 12, cy - Math.sin(ang * s) * 12)
-          .lineTo(cx + Math.cos(ang * s) * 12, cy + Math.sin(ang * s) * 12)
-          .stroke({ width: 1, color: COLORS.tier3, alpha: 0.25 });
-      }
-      if (isBoss && bossArchetype === 'rift_warden' && bossPhase >= 2) {
-        // Off-Register 4px Ghost Cyan & Ghost Crimson outer borders
-        marginGfx.rect(18, 88, 496, 844).stroke({ width: 1.5, color: 0x38BDF8, alpha: 0.48 });
-        marginGfx.rect(26, 96, 496, 844).stroke({ width: 1.5, color: COLORS.tier3, alpha: 0.48 });
-        if (bossPhase >= 3) {
-          marginGfx.moveTo(26, 120).lineTo(270, 520).lineTo(514, 900).stroke({ width: 2, color: 0x38BDF8, alpha: 0.14 });
-        }
-      }
-    } else {
-      // Loop 3+: Copperplate border hatch-lines tightening at S / CROWN Style
-      const step = (styleRank === 'S' || styleRank === 'CROWN') ? 16 : 28;
-      const off = (elapsed * 22) % step;
-      for (let tx = 24 + off; tx < 516; tx += step) {
-        marginGfx.moveTo(tx, 84).lineTo(tx - 6, 91).moveTo(tx, 937).lineTo(tx + 6, 944);
-      }
-      marginGfx.stroke({ width: 1.2, color: COLORS.coreAccent, alpha: 0.25 });
-    }
-  }
-
   function setRoomRoman(romanStr = '') {
     romanText.text = romanStr || '';
   }
@@ -867,8 +753,6 @@ export function buildArenaContainer(renderer = null) {
     updateWallRecoil,
     applyPalette,
     setRoomRoman,
-    setRoomTheme,
-    renderBackdropMotion,
     clearFloorScars,
     stampKillScar,
     stampBeamScar,
@@ -901,32 +785,6 @@ export function createPlayerRig() {
   const outerDangerRing = new PIXI.Graphics();
   const innerRing = new PIXI.Graphics();
   const moveTickGfx = new PIXI.Graphics();
-  const breathRingGfx = new PIXI.Graphics();
-
-  function renderBreathRing(breathRatio = 1, isHolding = false, isHot = false, isCold = false) {
-    breathRingGfx.clear();
-    const r = 27;
-    const ratio = Math.max(0, Math.min(1, Number.isFinite(breathRatio) ? breathRatio : 1));
-    // Outer track
-    breathRingGfx.circle(0, 0, r).stroke({
-      width: 1.5,
-      color: COLORS.wallEdge,
-      alpha: isHolding ? 0.25 : 0.08,
-    });
-    if (ratio > 0.01) {
-      const startA = -Math.PI / 2;
-      const endA = startA + Math.PI * 2 * ratio;
-      const col = isHot ? COLORS.coreAccent : isCold ? COLORS.tier3 : COLORS.laserSight;
-      const alpha = isHolding ? 0.92 : isHot ? 0.72 : 0.35;
-      const steps = Math.max(4, Math.ceil(ratio * 32));
-      breathRingGfx.moveTo(Math.cos(startA) * r, Math.sin(startA) * r);
-      for (let i = 1; i <= steps; i++) {
-        const a = startA + (endA - startA) * (i / steps);
-        breathRingGfx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-      }
-      breathRingGfx.stroke({ width: isHolding ? 2.8 : 2.0, color: col, alpha });
-    }
-  }
 
   function drawRings(dangerWarning, parryPulseScale, ringRadiusMult = 1, moveAngle = -Math.PI / 2, inFlight = false, parryReady = false) {
     outerDangerRing.clear();
@@ -982,7 +840,6 @@ export function createPlayerRig() {
   drawRings(false, 1);
   parryRing.addChild(outerDangerRing);
   parryRing.addChild(innerRing);
-  parryRing.addChild(breathRingGfx);
   root.addChild(parryRing);
   root.addChild(moveTickGfx);
 
@@ -990,44 +847,41 @@ export function createPlayerRig() {
   const upperBody = new PIXI.Container();
   root.addChild(upperBody);
 
-  // Chassis: Sleek Crown Spearhead / Kinetic Bullet Silhouette (+X forward)
+  // Chassis
   const chassis = new PIXI.Container();
   const underHull = new PIXI.Graphics();
   underHull
-    .poly([22, 0, 4, 10, -14, 13, -7, 0, -14, -13, 4, -10])
+    .poly([14, 0, 6, 13, -10, 14, -15, 0, -10, -14, 6, -13])
     .fill({ color: COLORS.playerUnderplate })
-    .stroke({ width: 1.6, color: COLORS.playerArmor });
+    .stroke({ width: 1.5, color: COLORS.armorTrim });
   chassis.addChild(underHull);
 
-  // Two swept stabilizer fins that tuck tight when HOT in flight
+  // Two symmetrical wing-shoulder plates separated by 3px dark spine seam
   const leftPlate = new PIXI.Graphics();
   leftPlate
-    .poly([14, -2.5, -10, -13, -15, -6, 2, -2])
+    .poly([10, -2, -9, -12, -12, -4, 3, -1.8])
     .fill({ color: COLORS.playerArmor })
     .stroke({ width: 1, color: COLORS.armorTrim });
   chassis.addChild(leftPlate);
 
   const rightPlate = new PIXI.Graphics();
   rightPlate
-    .poly([14, 2.5, -10, 13, -15, 6, 2, 2])
+    .poly([10, 2, -9, 12, -12, 4, 3, 1.8])
     .fill({ color: COLORS.playerArmor })
     .stroke({ width: 1, color: COLORS.armorTrim });
   chassis.addChild(rightPlate);
 
-  // Central dark-ink core slot + kinetic spine
+  // Front angled dark-glass visor + glowing eye slit
   const visorFrame = new PIXI.Graphics();
   visorFrame
-    .poly([17, 0, 3, 4.5, -5, 0, 3, -4.5])
-    .fill({ color: 0x08090C })
+    .poly([11, 0, 6, 5.5, 4, 0, 6, -5.5])
+    .fill({ color: 0x0B0D13 })
     .stroke({ width: 1, color: COLORS.armorTrim });
   chassis.addChild(visorFrame);
 
   const visorSlit = new PIXI.Graphics();
-  const machConeGfx = new PIXI.Graphics();
-  machConeGfx.visible = false;
   upperBody.addChild(chassis);
   upperBody.addChild(visorSlit);
-  upperBody.addChild(machConeGfx);
 
   // 4. Crown Halo (3 sharp micro-chevrons behind rear collar)
   const crownHalo = new PIXI.Container();
@@ -1045,14 +899,33 @@ export function createPlayerRig() {
   armoredRamGfx.visible = false;
   upperBody.addChild(armoredRamGfx);
 
-  // 5. Kinetic Spearhead Tip & Flight Shockcone (Zero gun prongs)
+  // 5. Exterior Twin-Prong Railgun + Flank Parry Blade (Zero center clipping)
   const weaponGroup = new PIXI.Container();
   const prongLeft = new PIXI.Graphics();
+  prongLeft
+    .poly([11, -5.8, 25, -4.4, 25, -2.5, 11, -3.4])
+    .fill({ color: 0x1A1E29 })
+    .stroke({ width: 1.2, color: COLORS.playerArmor });
+
   const prongRight = new PIXI.Graphics();
+  prongRight
+    .poly([11, 5.8, 25, 4.4, 25, 2.5, 11, 3.4])
+    .fill({ color: 0x1A1E29 })
+    .stroke({ width: 1.2, color: COLORS.playerArmor });
+
   const chamberBullet = new PIXI.Graphics();
+  chamberBullet
+    .poly([23.5, 0, 19, -2.8, 14.5, 0, 19, 2.8])
+    .fill({ color: COLORS.playerArmor })
+    .stroke({ width: 1, color: COLORS.coreAccent });
+
   const muzzleFlash = new PIXI.Graphics();
+  muzzleFlash
+    .poly([26, 0, 32, -5.5, 40, 0, 32, 5.5])
+    .stroke({ width: 1.8, color: COLORS.playerArmor });
   muzzleFlash.visible = false;
 
+  // Kinetic Parry Blade outside right shoulder flank (pivot x: +4, y: +13)
   const flankBladePivot = new PIXI.Container();
   flankBladePivot.position.set(4, 13);
   const flankBladeGfx = new PIXI.Graphics();
@@ -1065,39 +938,37 @@ export function createPlayerRig() {
   weaponGroup.addChild(flankBladePivot);
   upperBody.addChild(weaponGroup);
 
-  function updateWeaponMorph(morph, recoil, flashAlpha, parryReady, slashProgress, swingDir, tierColor, elapsed, isHot = false, isHolding = false) {
-    // Tuck stabilizer fins inward into supersonic dart mode when HOT
-    const tuckAmt = isHot ? 1 : (isHolding ? 0.55 : 0);
-    leftPlate.position.set(tuckAmt * 2, tuckAmt * 2.6);
-    leftPlate.rotation = tuckAmt * 0.14;
-    rightPlate.position.set(tuckAmt * 2, -tuckAmt * 2.6);
-    rightPlate.rotation = -tuckAmt * 0.14;
-    chamberBullet.visible = false;
-    muzzleFlash.visible = false;
+  function updateWeaponMorph(morph, recoil, flashAlpha, parryReady, slashProgress, swingDir, tierColor, elapsed) {
+    // Loaded (morph=0): prongs at front (x:11..25, y:+/-5.5); Empty (morph=1): tuck into shoulders (x:2..12, y:+/-9.5)
+    const tuckX = -morph * 9 + (1 - morph) * (-recoil);
+    const tuckY = morph * 4 + (1 - morph) * (recoil * 0.42);
+    prongLeft.position.set(tuckX, -tuckY);
+    prongLeft.rotation = -morph * 0.14;
+    prongRight.position.set(tuckX, tuckY);
+    prongRight.rotation = morph * 0.14;
 
-    // Kinetic core spine color: Gold/Crimson when HOT, Cyan when aiming, Bone when idle
-    const spineColor = isHot ? COLORS.coreAccent : isHolding ? COLORS.laserSight : COLORS.playerArmor;
+    if (morph < 0.25) {
+      chamberBullet.visible = true;
+      chamberBullet.alpha = 1 - morph * 4;
+      const pulse = 1 + Math.sin(elapsed * 7) * 0.08;
+      chamberBullet.scale.set(pulse);
+    } else {
+      chamberBullet.visible = false;
+    }
+
+    if (flashAlpha > 0.02) {
+      muzzleFlash.visible = true;
+      muzzleFlash.alpha = flashAlpha;
+      muzzleFlash.scale.set(0.85 + flashAlpha * 0.45);
+    } else {
+      muzzleFlash.visible = false;
+    }
+
+    // Visor slit echoes current tier
     visorSlit.clear();
     visorSlit
-      .poly([16, 0, 4, 3.2, -4, 0, 4, -3.2])
-      .fill({ color: spineColor });
-
-    // Supersonic Mach shockcone when HOT in flight
-    machConeGfx.clear();
-    if (isHot) {
-      machConeGfx.visible = true;
-      const pulse = 0.72 + Math.sin(elapsed * 28) * 0.25;
-      machConeGfx
-        .moveTo(25, 0).lineTo(3, -15)
-        .moveTo(25, 0).lineTo(3, 15)
-        .stroke({ width: 2.0, color: COLORS.coreAccent, alpha: pulse });
-      machConeGfx
-        .moveTo(29, 0).lineTo(10, -11)
-        .moveTo(29, 0).lineTo(10, 11)
-        .stroke({ width: 1.2, color: COLORS.playerArmor, alpha: pulse * 0.8 });
-    } else {
-      machConeGfx.visible = false;
-    }
+      .poly([9.5, 0, 7, 3.2, 6, 0, 7, -3.2])
+      .fill({ color: morph < 0.5 ? COLORS.coreAccent : tierColor });
 
     // Kinetic Parry Blade outside right shoulder flank
     flankBladeGfx.clear();
@@ -1366,7 +1237,6 @@ export function createPlayerRig() {
     crownHalo,
     chevrons,
     drawRings,
-    renderBreathRing,
     setCrownTheme,
     setArmoredRam,
     renderPhaseDash,
@@ -1656,134 +1526,6 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
       .fill({ color: COLORS.tier3, alpha: 0.85 })
       .stroke({ width: 1.2, color: COLORS.playerArmor });
     root.addChild(innerRune);
-  } else if (type === 'HUSK') {
-    const body = new PIXI.Graphics();
-    body
-      .poly([12, 0, -8, -8, -4, 0, -8, 8])
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 1.6, color: COLORS.playerArmor, alpha: 0.85 });
-    root.addChild(body);
-  } else if (type === 'BASTION') {
-    const core = new PIXI.Graphics();
-    core
-      .poly([10, 0, 0, -11, -13, -7, -13, 7, 0, 11])
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 1.6, color: COLORS.bronzeShield });
-    root.addChild(core);
-    shieldGroup = new PIXI.Container();
-    const arc = new PIXI.Graphics();
-    arc
-      .poly([18, -14, 24, -7, 24, 7, 18, 14, 14, 11, 18, 5, 18, -5, 14, -11])
-      .fill({ color: COLORS.bronzeShield })
-      .stroke({ width: 1.4, color: COLORS.playerArmor });
-    shieldGroup.addChild(arc);
-    root.addChild(shieldGroup);
-  } else if (type === 'FENCER') {
-    const body = new PIXI.Graphics();
-    body
-      .poly([17, 0, -6, -9, -11, 0, -6, 9])
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 1.6, color: COLORS.tier3 });
-    body
-      .moveTo(4, 0)
-      .lineTo(19, 0)
-      .stroke({ width: 2.0, color: COLORS.playerArmor });
-    root.addChild(body);
-  } else if (type === 'CENSOR') {
-    const body = new PIXI.Graphics();
-    body
-      .poly([0, -14, 14, 0, 0, 14, -14, 0])
-      .fill({ color: 0x050608 })
-      .stroke({ width: 1.8, color: COLORS.wallEdge });
-    body
-      .circle(0, 0, 4.5)
-      .fill({ color: COLORS.playerArmor, alpha: 0.7 });
-    root.addChild(body);
-  } else if (type === 'LEECH') {
-    const body = new PIXI.Graphics();
-    body
-      .poly([13, -4, 4, -12, -12, -6, -8, 0, -12, 6, 4, 12, 13, 4])
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 1.6, color: COLORS.tier3 });
-    root.addChild(body);
-  } else if (type === 'BELL') {
-    const bell = new PIXI.Graphics();
-    bell
-      .poly([-8, -14, 8, -14, 14, 8, 17, 13, -17, 13, -14, 8])
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 2.0, color: COLORS.coreAccent });
-    bell
-      .circle(0, 13, 4)
-      .fill({ color: COLORS.coreAccent });
-    root.addChild(bell);
-  } else if (type === 'THORN') {
-    const body = new PIXI.Graphics();
-    body
-      .circle(0, 0, 13)
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 1.8, color: COLORS.tier3 });
-    root.addChild(body);
-    outerFrame = new PIXI.Graphics();
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      outerFrame
-        .poly([
-          Math.cos(a) * 20, Math.sin(a) * 20,
-          Math.cos(a - 0.16) * 13, Math.sin(a - 0.16) * 13,
-          Math.cos(a + 0.16) * 13, Math.sin(a + 0.16) * 13,
-        ])
-        .fill({ color: COLORS.tier3 });
-    }
-    root.addChild(outerFrame);
-  } else if (type === 'LODESTONE') {
-    const body = new PIXI.Graphics();
-    body
-      .poly([0, -15, 13, -7, 13, 7, 0, 15, -13, 7, -13, -7])
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 2.0, color: COLORS.laserSight });
-    body
-      .circle(0, 0, 5)
-      .fill({ color: COLORS.laserSight });
-    root.addChild(body);
-  } else if (type === 'MIRRORBACK') {
-    const body = new PIXI.Graphics();
-    body
-      .poly([12, 0, -10, -13, -6, 0, -10, 13])
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 1.8, color: COLORS.playerArmor });
-    body
-      .moveTo(14, -10)
-      .lineTo(14, 10)
-      .stroke({ width: 3.0, color: COLORS.laserSight });
-    root.addChild(body);
-  } else if (type === 'SLIT_STALKER') {
-    const body = new PIXI.Graphics();
-    body
-      .poly([17, 0, -5, -10, -14, -3, -9, 0, -14, 3, -5, 10])
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 1.8, color: COLORS.tier3 });
-    root.addChild(body);
-  } else if (type === 'PYRE_RUNNER') {
-    const body = new PIXI.Graphics();
-    body
-      .circle(0, 0, 13)
-      .fill({ color: 0x280D11 })
-      .stroke({ width: 2.0, color: COLORS.tier3 });
-    body
-      .moveTo(-6, -6).lineTo(6, 6)
-      .moveTo(6, -6).lineTo(-6, 6)
-      .stroke({ width: 2.0, color: COLORS.coreAccent });
-    root.addChild(body);
-  } else if (type === 'WEAVER') {
-    const body = new PIXI.Graphics();
-    body
-      .poly([0, -14, 14, -4, 9, 13, -9, 13, -14, -4])
-      .fill({ color: COLORS.enemyDark })
-      .stroke({ width: 1.8, color: COLORS.tier3 });
-    body
-      .circle(0, 0, 4)
-      .fill({ color: COLORS.tier3 });
-    root.addChild(body);
   }
 
   function updateSpawnTelegraph(active, progress, x, y, facing, elapsed) {
@@ -1833,11 +1575,6 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
 
   function updateVisuals(enemy, dt, elapsed) {
     if (!enemy || !Number.isFinite(enemy.x) || !Number.isFinite(enemy.y)) return;
-    if (enemy.spawningTimer > 0) {
-      updateSpawnTelegraph(true, Math.max(0, Math.min(1, 1 - enemy.spawningTimer / 0.65)), enemy.x, enemy.y, enemy.facing || 0, elapsed);
-      return;
-    }
-    updateSpawnTelegraph(false, 1, enemy.x, enemy.y, enemy.facing || 0, elapsed);
     root.position.set(enemy.x, enemy.y);
 
     // Pop-in overshoot (1.25 -> 1.0)
@@ -2114,71 +1851,6 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
           .fill({ color: i < hpCur ? COLORS.tier3 : 0x1A1E29, alpha: 0.92 })
           .stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.7 });
       }
-    }
-
-    if (enemy.type === 'HUSK' || enemy.type === 'FENCER' || enemy.type === 'LEECH' || enemy.type === 'MIRRORBACK' || enemy.type === 'SLIT_STALKER' || enemy.type === 'PYRE_RUNNER' || enemy.type === 'BASTION') {
-      root.rotation = facing;
-      root.scale.set(popScale);
-    } else if (enemy.type === 'CENSOR' || enemy.type === 'BELL' || enemy.type === 'THORN' || enemy.type === 'LODESTONE' || enemy.type === 'WEAVER') {
-      root.rotation = 0;
-      root.scale.set(popScale);
-    }
-
-    if (enemy.type === 'BASTION' && shieldGroup) {
-      shieldGroup.visible = enemy.shieldIntact !== false;
-    } else if (enemy.type === 'THORN' && outerFrame) {
-      outerFrame.visible = !!enemy.thorny;
-      outerFrame.rotation = elapsed * 2.4;
-    } else if (enemy.type === 'FENCER') {
-      if (enemy.state === 'AIMING' || enemy.state === 'WINDUP' || enemy.lungeActive) {
-        const endX = enemy.x + Math.cos(enemy.facing) * 380;
-        const endY = enemy.y + Math.sin(enemy.facing) * 380;
-        beamGfx
-          .moveTo(enemy.x, enemy.y)
-          .lineTo(endX, endY)
-          .stroke({
-            width: enemy.lungeActive ? 3.2 : 1.4,
-            color: enemy.lungeActive ? COLORS.playerArmor : COLORS.tier3,
-            alpha: enemy.lungeActive ? 0.85 : 0.72,
-          });
-      }
-    } else if (enemy.type === 'CENSOR') {
-      const coneLen = enemy.fogRadius || 230;
-      const halfSpan = enemy.fogHalfAngle || 0.58;
-      const a0 = enemy.facing - halfSpan;
-      const a1 = enemy.facing + halfSpan;
-      beamGfx
-        .poly([
-          enemy.x, enemy.y,
-          enemy.x + Math.cos(a0) * coneLen, enemy.y + Math.sin(a0) * coneLen,
-          enemy.x + Math.cos(enemy.facing) * (coneLen * 1.06), enemy.y + Math.sin(enemy.facing) * (coneLen * 1.06),
-          enemy.x + Math.cos(a1) * coneLen, enemy.y + Math.sin(a1) * coneLen,
-        ])
-        .fill({ color: 0x040507, alpha: 0.78 })
-        .stroke({ width: 1.2, color: COLORS.wallEdge, alpha: 0.35 });
-    } else if (enemy.type === 'LEECH' && enemy.leechTether) {
-      const t = enemy.leechTether;
-      beamGfx
-        .moveTo(enemy.x, enemy.y)
-        .lineTo(t.x, t.y)
-        .stroke({ width: 2.2, color: COLORS.tier3, alpha: 0.75 + Math.sin(elapsed * 22) * 0.25 });
-    } else if (enemy.type === 'LODESTONE') {
-      const pullR = enemy.gravityRadius || 165;
-      const pulseR = pullR * (0.78 + ((elapsed * 0.7) % 1) * 0.22);
-      beamGfx.circle(enemy.x, enemy.y, pullR).stroke({ width: 1.2, color: COLORS.laserSight, alpha: 0.25 });
-      beamGfx.circle(enemy.x, enemy.y, pulseR).stroke({ width: 1.5, color: COLORS.laserSight, alpha: 0.38 });
-    } else if (enemy.type === 'WEAVER' && enemy.wireTarget) {
-      beamGfx
-        .moveTo(enemy.x, enemy.y)
-        .lineTo(enemy.wireTarget.x, enemy.wireTarget.y)
-        .stroke({ width: 2.0, color: COLORS.tier3, alpha: 0.8 });
-    } else if (enemy.type === 'SLIT_STALKER' && (enemy.state === 'AIMING' || enemy.state === 'WINDUP')) {
-      const endX = enemy.x + Math.cos(enemy.facing) * 520;
-      const endY = enemy.y + Math.sin(enemy.facing) * 520;
-      beamGfx
-        .moveTo(enemy.x, enemy.y)
-        .lineTo(endX, endY)
-        .stroke({ width: 1.6, color: COLORS.tier3, alpha: 0.65 });
     }
 
     if (enemy.isApex) {
@@ -2602,41 +2274,22 @@ export function createAimLaser(parentContainer) {
 
     beamGfx.clear();
 
-    const { startX, startY, hitX, hitY, wallX, wallY, reflectX, reflectY, hit2X, hit2Y, reflect2X, reflect2Y, jammed } = rayResult;
-
-    if (jammed) {
-      // Censor fog erases trajectory preview beyond a tiny stub
-      const stubX = startX + Math.cos(Math.atan2(hitY - startY, hitX - startX)) * 28;
-      const stubY = startY + Math.sin(Math.atan2(hitY - startY, hitX - startX)) * 28;
-      drawDashedLine(beamGfx, startX, startY, stubX, stubY, 4, 6, 1.2, COLORS.tier3, 0.45, 0.05);
-      markerGfx.visible = false;
-      return;
-    }
-    markerGfx.visible = true;
+    const { startX, startY, hitX, hitY, wallX, wallY, reflectX, reflectY } = rayResult;
 
     beamGfx
       .moveTo(startX, startY)
       .lineTo(hitX, hitY)
-      .stroke({ width: 1.4, color: COLORS.laserPrimary, alpha: 0.42 });
+      .stroke({ width: 1.2, color: COLORS.laserPrimary, alpha: 0.35 });
 
-    drawDashedLine(beamGfx, startX, startY, hitX, hitY, 6, 9, 1.4, COLORS.laserPrimary, 0.35, 0.65);
+    drawDashedLine(beamGfx, startX, startY, hitX, hitY, 6, 10, 1.2, COLORS.laserPrimary, 0.25, 0.45);
 
     markerGfx.position.set(wallX, wallY);
     markerGfx.rotation = elapsed * 3.2;
 
-    if (Number.isFinite(hit2X) && Number.isFinite(hit2Y)) {
-      drawDashedLine(beamGfx, hitX, hitY, hit2X, hit2Y, 7, 5, 1.5, COLORS.laserSight, 0.85, 0.35);
-      if (Number.isFinite(reflect2X) && Number.isFinite(reflect2Y)) {
-        const end2X = hit2X + reflect2X * 110;
-        const end2Y = hit2Y + reflect2Y * 110;
-        drawDashedLine(beamGfx, hit2X, hit2Y, end2X, end2Y, 5, 6, 1.2, COLORS.coreAccent, 0.6, 0.08);
-      }
-    } else {
-      const previewLen = 140;
-      const endX = hitX + reflectX * previewLen;
-      const endY = hitY + reflectY * previewLen;
-      drawDashedLine(beamGfx, hitX, hitY, endX, endY, 7, 5, 1.4, COLORS.laserSight, 0.85, 0.08);
-    }
+    const previewLen = 130;
+    const endX = hitX + reflectX * previewLen;
+    const endY = hitY + reflectY * previewLen;
+    drawDashedLine(beamGfx, hitX, hitY, endX, endY, 7, 5, 1.4, COLORS.laserSight, 0.85, 0.05);
   }
 
   return {
@@ -3703,7 +3356,6 @@ export function createBlackMarketLayer(parentContainer) {
 
   let offers = [];
   let textNodes = [];
-  let brokerLine = 'STAND IN CIRCLE TO BUY · SHOOT BELL TO REROLL';
   let bell = { x: 270, y: 265, r: 22, rerollsLeft: 1, flash: 0 };
   let holdSlot = -1;
   let holdProgress = 0;
@@ -3739,8 +3391,8 @@ export function createBlackMarketLayer(parentContainer) {
 
   function rebuildLabels() {
     clearLabels();
-    makeText('THE BROKER // BLACK MARKET', 270, 178, 15, COLORS.coreAccent, 0.96);
-    makeText(brokerLine, 270, 206, 9, COLORS.playerArmor, 0.78);
+    makeText('BLACK MARKET', 270, 180, 16, COLORS.coreAccent, 0.96);
+    makeText('STAND IN CIRCLE TO BUY · SHOOT BELL TO REROLL', 270, 206, 9, COLORS.playerArmor, 0.65);
 
     makeText(
       bell.rerollsLeft > 0 ? `REROLL BELL (${bell.rerollsLeft})` : 'BELL EMPTY',
@@ -3760,9 +3412,8 @@ export function createBlackMarketLayer(parentContainer) {
     }
   }
 
-  function open(nextOffers, rerollsLeft = 1, line = null) {
+  function open(nextOffers, rerollsLeft = 1) {
     offers = nextOffers.map((o) => ({ ...o }));
-    brokerLine = line || 'STAND IN CIRCLE TO BUY · SHOOT BELL TO REROLL';
     bell = { x: 270, y: 265, r: 22, rerollsLeft, flash: 0 };
     holdSlot = -1;
     holdProgress = 0;
@@ -3865,127 +3516,11 @@ export function createBlackMarketLayer(parentContainer) {
   return {
     open,
     setOffers,
-    setBrokerLine: (line) => { brokerLine = line || 'STAND IN CIRCLE TO BUY · SHOOT BELL TO REROLL'; rebuildLabels(); },
     markBought,
     update,
     checkBellHit,
     close,
     isOpen: () => container.visible,
     getBell: () => bell,
-  };
-}
-
-/**
- * THE BORROWED PULSE: Threshold Hands gripping the bottom edge of the arena + Tether Snap VFX
- */
-export function createThresholdHandsLayer(parentContainer) {
-  const gfx = new PIXI.Graphics();
-  parentContainer.addChild(gfx);
-  const tethers = [];
-  let victoryProgress = 0;
-
-  function triggerTetherSnap(x1, y1, x2, y2, color = COLORS.tier3, duration = 0.25) {
-    tethers.push({ x1, y1, x2, y2, color, life: duration, maxLife: duration });
-  }
-
-  function drawHand(hx, hy, mirror, effectiveDrain, elapsed, isFingertipsOnly) {
-    const tremor = effectiveDrain >= 11 ? Math.sin(elapsed * 38 + hx) * (effectiveDrain >= 76 ? 1.8 : 1.0) : 0;
-    const x = hx + tremor;
-    const y = hy + (effectiveDrain >= 76 ? Math.abs(Math.cos(elapsed * 26)) * 1.5 : 0);
-    const dir = mirror ? -1 : 1;
-    const alpha = effectiveDrain >= 76 ? (0.45 + 0.4 * Math.sin(elapsed * 22)) : 0.92;
-
-    if (isFingertipsOnly) {
-      for (let f = -1; f <= 1; f++) {
-        gfx
-          .poly([
-            x + f * 7 - 2, y + 6,
-            x + f * 7, y - 4,
-            x + f * 7 + 3, y + 6,
-          ])
-          .fill({ color: COLORS.playerArmor, alpha });
-      }
-      return;
-    }
-
-    // Palm + 4 gripping fingers hooked over the bottom lip
-    gfx
-      .poly([
-        x - 12 * dir, y + 14,
-        x - 10 * dir, y - 2,
-        x - 5 * dir, y - 8,
-        x + 2 * dir, y - 9,
-        x + 8 * dir, y - 7,
-        x + 12 * dir, y - 2,
-        x + 10 * dir, y + 14,
-      ])
-      .fill({ color: COLORS.playerArmor, alpha })
-      .stroke({ width: 1.5, color: 0x08090C, alpha });
-
-    // Finger separation notches
-    for (const fx of [-4, 2, 7]) {
-      gfx.moveTo(x + fx * dir, y - 8).lineTo(x + fx * dir, y + 2).stroke({ width: 1.2, color: 0x08090C, alpha: 0.9 });
-    }
-
-    // Drain 11-35+: fine black cross-hatch cracks across wrists
-    if (effectiveDrain >= 11) {
-      gfx
-        .moveTo(x - 7 * dir, y + 5).lineTo(x + 6 * dir, y + 11)
-        .moveTo(x + 5 * dir, y + 4).lineTo(x - 5 * dir, y + 12)
-        .stroke({ width: 1.2, color: 0x08090C, alpha: 0.95 });
-    }
-  }
-
-  function update(dt, showHands, drain, borrowEnabled, elapsed, victoryMode = 'none') {
-    gfx.clear();
-
-    // Update transient tether snaps (Shrine heal, Lethal Save, Pull Again)
-    for (let i = tethers.length - 1; i >= 0; i--) {
-      const t = tethers[i];
-      t.life -= dt;
-      if (t.life <= 0) {
-        tethers.splice(i, 1);
-        continue;
-      }
-      const a = Math.max(0, t.life / t.maxLife);
-      gfx.moveTo(t.x1, t.y1).lineTo(t.x2, t.y2).stroke({ width: 2.2, color: t.color, alpha: a });
-      gfx.moveTo(t.x1, t.y1).lineTo(t.x2, t.y2).stroke({ width: 1, color: COLORS.playerArmor, alpha: a * 0.85 });
-    }
-
-    if (!showHands) {
-      victoryProgress = 0;
-      return;
-    }
-
-    const eff = borrowEnabled ? Math.max(0, drain) : 0;
-    let baseY = 944;
-    if (victoryMode === 'release') {
-      victoryProgress = Math.min(1, victoryProgress + dt * 0.55);
-      baseY = 944 + victoryProgress * 28;
-    } else if (victoryMode === 'climb') {
-      victoryProgress = Math.min(1, victoryProgress + dt * 0.9);
-      baseY = 944 - victoryProgress * 22;
-    } else {
-      victoryProgress = 0;
-    }
-
-    if (eff >= 76) {
-      drawHand(225, baseY + 6, false, eff, elapsed, true);
-      drawHand(315, baseY + 6, true, eff, elapsed, true);
-    } else if (eff >= 36) {
-      // Left hand broken into jagged halftone static; right hand still holds
-      for (let s = 0; s < 5; s++) {
-        gfx.rect(214 + s * 5, baseY + 4 + ((s % 2) * 3), 2.5, 4).fill({ color: COLORS.playerArmor, alpha: 0.32 });
-      }
-      drawHand(315, baseY, true, eff, elapsed, false);
-    } else {
-      drawHand(225, baseY, false, eff, elapsed, false);
-      drawHand(315, baseY, true, eff, elapsed, false);
-    }
-  }
-
-  return {
-    triggerTetherSnap,
-    update,
   };
 }

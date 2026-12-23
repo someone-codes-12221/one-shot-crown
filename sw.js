@@ -1,4 +1,4 @@
-const CACHE_NAME = 'oneshot-crown-v3.0.0';
+const CACHE_NAME = 'oneshot-crown-v2.7.3';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -10,7 +10,6 @@ const PRECACHE_URLS = [
   './src/altar.js',
   './src/altarCanvas.js',
   './src/doors.js',
-  './src/actMap.js',
   './src/families.js',
 ];
 

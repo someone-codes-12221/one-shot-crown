@@ -639,68 +639,6 @@ export function createAudioEngine() {
     return muted;
   }
 
-  let heartbeatTimer = 0.6;
-  let heartbeatSkipCooldown = 0;
-
-  function updateHeartbeat(dt, isQuiet, drain = 0) {
-    if (!isQuiet || muted || !unlocked) return;
-    heartbeatTimer -= dt;
-    if (heartbeatTimer > 0) return;
-
-    const d = Math.max(0, Number(drain) || 0);
-    // 0 -> 72 BPM (0.83s), 25 -> 58 BPM (1.03s), 60 -> 44 BPM (1.36s), 100+ -> 34 BPM (1.76s)
-    let bpm = 72;
-    if (d >= 100) bpm = 34;
-    else if (d >= 60) bpm = 44 + ((100 - d) / 40) * 14;
-    else if (d >= 25) bpm = 58 + ((60 - d) / 35) * 14;
-    else bpm = 72 - (d / 25) * 14;
-
-    if (d >= 100 && heartbeatSkipCooldown <= 0 && Math.random() < 0.25) {
-      heartbeatTimer = 3.0;
-      heartbeatSkipCooldown = 1;
-      return;
-    }
-    heartbeatSkipCooldown = 0;
-    heartbeatTimer = 60 / Math.max(28, bpm);
-
-    try {
-      initSynths();
-      const now = Tone.now();
-      const freq = d >= 60 ? 45 : 50;
-      safeTrigger(hurtSub, freq, '16n', now, 0.22);
-      safeTrigger(hurtSub, freq * 0.92, '16n', now + 0.16, 0.14);
-    } catch { /* guard */ }
-  }
-
-  function playChiselBreath() {
-    if (muted || !unlocked) return;
-    try {
-      initSynths();
-      const now = Tone.now();
-      safeTrigger(hurtSub, 52, '16n', now, 0.28);
-      safeTrigger(whiffNoise, null, '16n', now + 0.02, 0.14);
-    } catch { /* guard */ }
-  }
-
-  function playPulseDrop() {
-    if (muted || !unlocked) return;
-    try {
-      initSynths();
-      const now = Tone.now();
-      safeTrigger(parrySub, 'D1', '8n', now, 0.45);
-      safeTrigger(hurtSub, 44, '4n', now + 0.04, 0.35);
-    } catch { /* guard */ }
-  }
-
-  function playWarmSwell() {
-    if (muted || !unlocked) return;
-    try {
-      initSynths();
-      const now = Tone.now();
-      safeTrigger(clearSynth, ['C4', 'G4', 'B4', 'D5'], '2n', now, 0.35);
-    } catch { /* guard */ }
-  }
-
   function isMuted() {
     return muted;
   }
@@ -756,10 +694,6 @@ export function createAudioEngine() {
     playStyleUp,
     playKegBlast,
     playRoninDeflect,
-    updateHeartbeat,
-    playChiselBreath,
-    playPulseDrop,
-    playWarmSwell,
     setMuted,
     toggleMute,
     isMuted,

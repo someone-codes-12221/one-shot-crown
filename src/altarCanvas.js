@@ -296,34 +296,6 @@ export function createAltarCanvasController(canvasEl, callbacks = {}) {
     ctx.moveTo(-260, 0); ctx.lineTo(260, 0);
     ctx.moveTo(0, -250); ctx.lineTo(0, 220);
     ctx.stroke();
-
-    // Zoomed-out (< 0.72x) woodcut Ribcage Silhouette behind Central Crown Plate
-    if (zoom < 0.72) {
-      const ribAlpha = Math.max(0, Math.min(0.22, (0.72 - zoom) * 0.65));
-      ctx.strokeStyle = `rgba(244, 244, 240, ${ribAlpha})`;
-      ctx.lineWidth = 4;
-      // Sternum spine
-      ctx.beginPath();
-      ctx.moveTo(0, -145);
-      ctx.lineTo(0, 185);
-      ctx.stroke();
-      // 5 pairs of ribcage arcs cradling the Central Crown Plate (heart void)
-      ctx.lineWidth = 3;
-      for (let rIdx = 0; rIdx < 5; rIdx++) {
-        const ry = -95 + rIdx * 52;
-        const rw = 160 + (rIdx === 2 ? 75 : rIdx === 1 || rIdx === 3 ? 45 : 0);
-        ctx.beginPath();
-        ctx.moveTo(-14, ry);
-        ctx.quadraticCurveTo(-rw * 0.65, ry - 18, -rw, ry + 34);
-        ctx.quadraticCurveTo(-rw * 0.7, ry + 62, -24, ry + 42);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(14, ry);
-        ctx.quadraticCurveTo(rw * 0.65, ry - 18, rw, ry + 34);
-        ctx.quadraticCurveTo(rw * 0.7, ry + 62, 24, ry + 42);
-        ctx.stroke();
-      }
-    }
     ctx.restore();
 
     // 2. Crown Outer Silhouette Mortar Backing (connects all 16 pieces into one solid Crown)

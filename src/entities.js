@@ -77,43 +77,8 @@ export function createPlayer(rig, dustPool) {
     lungeScaleX: 1,
     lungeScaleY: 1,
     parryRingPulse: 1,
-    breath: 2.8,
-    maxBreath: 2.8,
-    isHot: false,
-    hotTimer: 0,
-    coldTimer: 0,
-    chainVelocity: 0,
-    bouncesThisFlight: 0,
-    flightTime: 0,
-    totalFlightDist: 0,
     rig,
   };
-
-  function launch(angle, speed = 980, isSnap = false) {
-    if (!player.alive) return;
-    const safeSpeed = Number.isFinite(speed) ? speed : 980;
-    player.vx = Math.cos(angle) * safeSpeed;
-    player.vy = Math.sin(angle) * safeSpeed;
-    player.aimAngle = angle;
-    player.facingAngle = angle;
-    player.isHot = true;
-    player.hotTimer = isSnap ? 1.35 : 1.05;
-    player.coldTimer = 0;
-    player.bouncesThisFlight = 0;
-    player.flightTime = 0;
-    player.lungeScaleX = 1.38;
-    player.lungeScaleY = 0.72;
-  }
-
-  function refillBreath(pct = 1.0) {
-    const ratio = Number.isFinite(pct) ? pct : 1.0;
-    player.breath = Math.min(player.maxBreath, player.breath + player.maxBreath * ratio);
-  }
-
-  function coolDown() {
-    player.isHot = false;
-    player.hotTimer = 0;
-  }
 
   function getMuzzlePosition() {
     const dist = PLAYER_CONFIG.muzzleOffset - player.recoilOffset;
@@ -150,15 +115,6 @@ export function createPlayer(rig, dustPool) {
     player.moveAngle = -Math.PI / 2;
     player.diagGraceTimer = 0;
     player.wasDiagInput = false;
-    player.breath = player.maxBreath;
-    player.isHot = false;
-    player.hotTimer = 0;
-    player.coldTimer = 0;
-    player.chainVelocity = 0;
-    player.bouncesThisFlight = 0;
-    player.flightTime = 0;
-    player.vx = 0;
-    player.vy = 0;
   }
 
   function startPhaseDash(angle, hasBladePhase = false, cdMult = 1.0) {
@@ -227,15 +183,6 @@ export function createPlayer(rig, dustPool) {
     player.moveAngle = -Math.PI / 2;
     player.diagGraceTimer = 0;
     player.wasDiagInput = false;
-    player.breath = 2.8;
-    player.maxBreath = 2.8;
-    player.isHot = false;
-    player.hotTimer = 0;
-    player.coldTimer = 0;
-    player.chainVelocity = 0;
-    player.bouncesThisFlight = 0;
-    player.flightTime = 0;
-    player.totalFlightDist = 0;
     rig.root.visible = true;
     rig.root.alpha = 1;
     rig.cloakGfx.visible = true;
@@ -394,9 +341,6 @@ export function createPlayer(rig, dustPool) {
       player.parryDashTimer = Math.max(0, player.parryDashTimer - dt);
       player.x += player.parryDashVx * dt;
       player.y += player.parryDashVy * dt;
-    } else if (player.isHot) {
-      // Launched projectile flight is integrated & bounced by stepPlayerProjectile()
-      player.facingAngle = Math.atan2(player.vy, player.vx);
     } else {
       const effSpeed = PLAYER_CONFIG.speed * player.moveSpeedMult * player.crownMoveSpeedMult;
       const inputMag = Math.hypot(input.moveX, input.moveY);
@@ -510,12 +454,6 @@ export function createPlayer(rig, dustPool) {
 
     const tickAngle = player.lockedTargetAngle !== null ? player.lockedTargetAngle : player.moveAngle;
     rig.drawRings(dangerWarning, player.parryRingPulse, player.parryScale, tickAngle, !player.isLoaded, parryReady);
-    rig.renderBreathRing?.(
-      player.breath / Math.max(0.01, player.maxBreath),
-      Boolean(input?.isHolding),
-      player.isHot,
-      !player.isHot && player.coldTimer > 0.25
-    );
     rig.parryRing.rotation = elapsed * 0.35;
     rig.renderPhaseDash(
       player.x,
@@ -584,9 +522,7 @@ export function createPlayer(rig, dustPool) {
       slashProgress,
       player.swingDir,
       tierColor,
-      elapsed,
-      player.isHot,
-      Boolean(input?.isHolding)
+      elapsed
     );
 
     updateCloak(dt);
@@ -623,9 +559,6 @@ export function createPlayer(rig, dustPool) {
     takeDamage,
     startParrySlash,
     onParrySuccess,
-    launch,
-    refillBreath,
-    coolDown,
     update,
   };
 }
