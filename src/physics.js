@@ -376,6 +376,31 @@ export function checkLanceBeamHit(enemy, player) {
   return false;
 }
 
+export function checkSlitSniperBeamHit(enemy, player) {
+  if (!enemy?.alive || enemy.type !== 'SLIT_SNIPER' || !enemy.beamActive) return false;
+  if (player.dashTimer > 0) return false;
+  const hitR = player.radius + 5;
+  if (pointToSegmentDistSq(player.x, player.y, enemy.x, enemy.y, enemy.beamEndX, enemy.beamEndY) <= hitR * hitR) {
+    return true;
+  }
+  if (enemy.exitBeam) {
+    const eb = enemy.exitBeam;
+    if (pointToSegmentDistSq(player.x, player.y, eb.x1, eb.y1, eb.x2, eb.y2) <= hitR * hitR) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function checkCruciblePulseHit(enemy, player) {
+  if (!enemy?.alive || enemy.type !== 'CRUCIBLE' || enemy.aiState !== 'fire') return false;
+  if (player.dashTimer > 0) return false;
+  const hitR = (enemy.pulseRadius || 96) + player.radius * 0.5;
+  const dx = player.x - enemy.pulseX;
+  const dy = player.y - enemy.pulseY;
+  return dx * dx + dy * dy <= hitR * hitR;
+}
+
 export function checkBossCleaveHit(boss, player) {
   if (!boss?.active || !boss.alive || boss.cleaveState !== 'fire') return false;
   return Math.abs(player.y - boss.cleaveY) <= player.radius + 9;
@@ -602,7 +627,7 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
             );
             const frontArc = (70 * Math.PI) / 180;
 
-            if (diff <= frontArc && bullet.tier === 1 && bullet.crownId !== 'heavy' && !e.shieldStripped) {
+            if (diff <= frontArc && bullet.tier === 1 && bullet.crownId !== 'heavy' && !e.shieldStripped && !callbacks?.comboShieldBreak) {
               bullet.x = e.x + nx * (hitR + 2);
               bullet.y = e.y + ny * (hitR + 2);
               const vn = bullet.vx * nx + bullet.vy * ny;
@@ -676,6 +701,72 @@ export function stepBulletPhysics(bullet, dt, allSegments, enemies, callbacks, b
             const dmg = (e.stunTimer || 0) > 0 ? 2 : 1;
             e.hp = Math.max(0, (e.hp || 1) - dmg);
             e.hitCooldown = 0.22;
+            if (e.hp <= 0) {
+              callbacks?.onEnemyKill?.(e, true);
+            } else {
+              callbacks?.onShieldDeflect?.(e, bullet.x, bullet.y, nx, ny);
+            }
+            continue;
+          }
+
+          if (e.type === 'BULWARK') {
+            const impactAngle = Math.atan2(ny, nx);
+            const diff = Math.abs(
+              Math.atan2(Math.sin(impactAngle - e.facing), Math.cos(impactAngle - e.facing))
+            );
+            const frontArc = (95 * Math.PI) / 180;
+            const isDeflectable =
+              !callbacks?.comboShieldBreak && (
+                bullet.tier <= 1 ||
+                (bullet.tier === 2 && (bullet.bouncesSinceParry || 0) === 0)
+              );
+
+            if (diff <= frontArc && isDeflectable && !bullet.hostileToPlayer) {
+              bullet.x = e.x + nx * (hitR + 2);
+              bullet.y = e.y + ny * (hitR + 2);
+              const vn = bullet.vx * nx + bullet.vy * ny;
+              if (vn < 0) {
+                bullet.vx -= 2 * vn * nx;
+                bullet.vy -= 2 * vn * ny;
+                const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
+                bullet.vx = (bullet.vx / vLen) * bullet.speed;
+                bullet.vy = (bullet.vy / vLen) * bullet.speed;
+              }
+              e.hitCooldown = ENEMY_CONFIG.pierceHitCooldown;
+              e.shieldRecoil = 5;
+              callbacks?.onShieldDeflect?.(e, bullet.x, bullet.y, nx, ny);
+              continue;
+            }
+
+            e.hp = Math.max(0, (e.hp || 1) - 1);
+            e.hitCooldown = 0.20;
+            if (e.hp <= 0) {
+              callbacks?.onEnemyKill?.(e, diff <= frontArc);
+            } else {
+              callbacks?.onShieldDeflect?.(e, bullet.x, bullet.y, nx, ny);
+            }
+            continue;
+          }
+
+          if (e.type === 'CRUCIBLE') {
+            if (!e.coreExposed && bullet.tier <= 1 && (bullet.bouncesSinceParry || 0) === 0 && !bullet.hostileToPlayer) {
+              bullet.x = e.x + nx * (hitR + 2);
+              bullet.y = e.y + ny * (hitR + 2);
+              const vn = bullet.vx * nx + bullet.vy * ny;
+              if (vn < 0) {
+                bullet.vx -= 2 * vn * nx;
+                bullet.vy -= 2 * vn * ny;
+                const vLen = Math.hypot(bullet.vx, bullet.vy) || 1;
+                bullet.vx = (bullet.vx / vLen) * bullet.speed;
+                bullet.vy = (bullet.vy / vLen) * bullet.speed;
+              }
+              e.hitCooldown = ENEMY_CONFIG.pierceHitCooldown;
+              callbacks?.onShieldDeflect?.(e, bullet.x, bullet.y, nx, ny);
+              continue;
+            }
+            const dmg = e.coreExposed ? 2 : 1;
+            e.hp = Math.max(0, (e.hp || 1) - dmg);
+            e.hitCooldown = 0.20;
             if (e.hp <= 0) {
               callbacks?.onEnemyKill?.(e, true);
             } else {
@@ -899,6 +990,60 @@ export function stepSecondaryProjectiles(mutationFx, dt, allSegments, enemies, c
   }
 
   // 2. Glass Shards
+  if (mutationFx.mageOrbs) {
+    for (let i = mutationFx.mageOrbs.length - 1; i >= 0; i--) {
+      const o = mutationFx.mageOrbs[i];
+      o.life -= dt;
+      if (o.life <= 0) {
+        mutationFx.mageOrbs.splice(i, 1);
+        continue;
+      }
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+
+      if (callbacks?.prisms && o.canSplit) {
+        for (let p = 0; p < callbacks.prisms.length; p++) {
+          const prism = callbacks.prisms[p];
+          if (prism.cooldown > 0) continue;
+          const pHitR = (prism.r || 15) + o.radius;
+          const pdx = o.x - prism.cx;
+          const pdy = o.y - prism.cy;
+          if (pdx * pdx + pdy * pdy <= pHitR * pHitR) {
+            o.canSplit = false;
+            prism.cooldown = 3.0;
+            const baseA = Math.atan2(o.vy, o.vx);
+            const off = (26 * Math.PI) / 180;
+            const spd = Math.hypot(o.vx, o.vy) || 260;
+            mutationFx.spawnMageOrb?.(prism.cx, prism.cy, baseA - off, spd, false);
+            mutationFx.spawnMageOrb?.(prism.cx, prism.cy, baseA + off, spd, false);
+            callbacks?.onPrismSplitOrb?.(prism);
+            break;
+          }
+        }
+      }
+
+      for (let sIdx = 0; sIdx < allSegments.length; sIdx++) {
+        const seg = allSegments[sIdx];
+        const hit = closestPointOnSegment(o.x, o.y, seg);
+        if (hit.distSq < o.radius * o.radius) {
+          if (o.bouncesLeft > 0) {
+            o.bouncesLeft--;
+            o.x += seg.nx * (o.radius - Math.sqrt(hit.distSq) + 2);
+            o.y += seg.ny * (o.radius - Math.sqrt(hit.distSq) + 2);
+            const vn = o.vx * seg.nx + o.vy * seg.ny;
+            if (vn < 0) {
+              o.vx -= 2 * vn * seg.nx;
+              o.vy -= 2 * vn * seg.ny;
+            }
+          } else {
+            mutationFx.mageOrbs.splice(i, 1);
+          }
+          break;
+        }
+      }
+    }
+  }
+
   for (let i = mutationFx.shards.length - 1; i >= 0; i--) {
     const s = mutationFx.shards[i];
     s.life -= dt;

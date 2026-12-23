@@ -1,9 +1,24 @@
-# ONE-SHOT CROWN — Handoff (`v1.8.0`)
+# ONE-SHOT CROWN — Handoff (`v2.0.0`)
 
 ## Current State
-- **Version:** `v1.8.0 (The Ram Mid-Boss, Act II, Wall-Warp Slits & The Rift Warden)`
+- **Version:** `v2.0.0 (2-Door Branching, Black Market, Mutation Leveling & The Ink Altar)`
 - **Branch:** `main` (**manual-only deploy rule**: do NOT run `git push` or deploy unless explicitly authorized; **patch-notes rule**: every future version bump MUST prepend its changes to `src/changelog.js` and update `CURRENT_VERSION`).
-- **Verified:** All 27 ES modules + `sw.js` pass `node --check`, case-sensitive import/export resolution, `index.html` DOM ID matching, `worldContainer.pivot` `(0, 0)` regression check, and PixiJS v8 compliance. All 50 Debug Console commands preserved (`act2 <11..20>`, `spawn ram`).
+- **Verified:** Local `v2.0.0` — kept uncommitted/unpushed until user approves deploy. All 54 Debug Console commands preserved (`shards`, `crownshards`, `market`, `door`).
+
+## Key Updates in `v2.0.0`
+- **Pick Your Next Door (`src/doors.js`, `src/sprites.js`, `src/main.js`):** Physical glowing top-wall chalk doorways (`MUTATION` cyan, `VAULT` crimson 2× shards + guaranteed upgrade/synergy, `SHRINE` bone heal/purify/guard) open on clear; dash or walk right in.
+- **Mid-Run Black Market (`R04, R08, R14, R18`):** Physical Ink Shards drop from enemies & `A/S/CROWN` Style Ranks and magnet-snap on room clear. Spend them on 3–4 chalk pedestals (Patch Up / **Gilded Guard**, Forge Upgrade, Contraband, VIP Dice) and shoot the hanging brass bell to reroll stock.
+- **Build Ramping (`src/mutations.js`, `src/ui.js`):** Start every Act with `2` Draft Rerolls (+Altar), and level owned mutations `Lv.1 → Lv.2 → Lv.3` with real mechanical jumps (`STATIC ARC` chains & leaves Tether Wires; `OVERCLOCKED RING` stuns & resets Phase Dash on Parry).
+- **The Ink Altar (`src/altar.js`, `index.html`, `style.css`, `src/ui.js`):** Permanent Crown Shards banked after every run (`localStorage`), spendable off Title on Extra Vitality, Loaded Dice, Blood Dividend, Head Start & VIP Market with an `ALTAR: ON/OFF` hardcore toggle.
+
+## Key Updates in `v1.9.0`
+- **5 Act II Enemies (`src/enemies.js`, `src/sprites.js`, `src/physics.js`, `src/main.js`, `src/arenas.js`):**
+  - `RIFT_BLADE` (`R11 // WARP BREACH`): Wall-Warp Slit flanker that blinks to the paired slit and lunges.
+  - `PRISM_MAGE` (`R12 // FOLDED LANE`): Mid-range caster firing `mageOrbs[]` (max 10, bounces once, splits off Split Prisms).
+  - `SLIT_SNIPER` (`R13 // SLIT CROSS`): Portal railgun firing a crimson entry beam + cyan exit beam through paired slits.
+  - `BULWARK` (`R14 // RIFT GATE`): `2 HP` shield tank (`±95°` arc) deflecting straight Tier 1 & Tier 2 shots.
+  - `CRUCIBLE` (`R15 // STAMPEDE`): `3 HP` armored mortar emitting `96px` crimson shockwave rings (`0.85s` warn -> `0.22s` active -> `1.25s` core exposed).
+- **Enemy Dossier (`src/dossier.js`):** Now 14 entries with inline SVG silhouettes, counterplay notes, and `mapFatalLabelToDossierKey` mappings ordered before `RIFT` so `RIFT-BLADE` never collides with `rift_warden`.
 
 ## Key Updates in `v1.8.0`
 - **Room 5 Mid-Boss (`THE RAM`):** Added `RAM` enemy (`4 HP`, armored front bounce vs straight T1, telegraphed wall-to-wall charges that smash Fracture Pillars & shove Crimson Kegs) and `ram` Dossier entry.

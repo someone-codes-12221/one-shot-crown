@@ -351,7 +351,7 @@ export const ACT2_ROOMS = [
       { id: 's11_l', pairId: 's11_r', x: 22, y: 460, nx: 1, ny: 0, len: 88 },
       { id: 's11_r', pairId: 's11_l', x: 518, y: 460, nx: -1, ny: 0, len: 88 },
     ],
-    waves: [[{ type: 'DART', count: 3 }, { type: 'RONIN', count: 1 }]],
+    waves: [[{ type: 'RIFT_BLADE', count: 2 }, { type: 'DART', count: 2 }]],
   },
   {
     room: 12,
@@ -365,7 +365,7 @@ export const ACT2_ROOMS = [
       { id: 's12_r', pairId: 's12_l', x: 518, y: 580, nx: -1, ny: 0, len: 88 },
     ],
     prisms: [{ id: 'p12_a', cx: 270, cy: 470, r: 15 }],
-    waves: [[{ type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'DART', count: 2 }]],
+    waves: [[{ type: 'PRISM_MAGE', count: 2 }, { type: 'DART', count: 2 }, { type: 'AEGIS', count: 1 }]],
   },
   {
     room: 13,
@@ -379,7 +379,7 @@ export const ACT2_ROOMS = [
       { id: 's13_r', pairId: 's13_l', x: 518, y: 480, nx: -1, ny: 0, len: 88 },
     ],
     kegs: [{ id: 'k13_a', cx: 270, cy: 520, r: 16 }],
-    waves: [[{ type: 'VEX', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'DART', count: 3 }]],
+    waves: [[{ type: 'SLIT_SNIPER', count: 2 }, { type: 'RIFT_BLADE', count: 1 }, { type: 'DART', count: 2 }]],
   },
   {
     room: 14,
@@ -397,7 +397,7 @@ export const ACT2_ROOMS = [
       { id: 'p14_a', cx: 150, cy: 520, r: 15 },
       { id: 'p14_b', cx: 390, cy: 520, r: 15 },
     ],
-    waves: [[{ type: 'LANCE', count: 2 }, { type: 'AEGIS', count: 2 }, { type: 'VEX', count: 1 }]],
+    waves: [[{ type: 'BULWARK', count: 1 }, { type: 'PRISM_MAGE', count: 1 }, { type: 'SLIT_SNIPER', count: 1 }]],
   },
   {
     room: 15,
@@ -418,7 +418,7 @@ export const ACT2_ROOMS = [
       { id: 's15_l', pairId: 's15_r', x: 22, y: 660, nx: 1, ny: 0, len: 84 },
       { id: 's15_r', pairId: 's15_l', x: 518, y: 310, nx: -1, ny: 0, len: 84 },
     ],
-    waves: [[{ type: 'RAM', count: 1 }, { type: 'RONIN', count: 1 }]],
+    waves: [[{ type: 'RAM', count: 1 }, { type: 'CRUCIBLE', count: 1 }]],
   },
   {
     room: 16,
@@ -433,7 +433,7 @@ export const ACT2_ROOMS = [
     ],
     prisms: [{ id: 'p16_a', cx: 270, cy: 500, r: 15 }],
     kegs: [{ id: 'k16_a', cx: 270, cy: 320, r: 16 }],
-    waves: [[{ type: 'VEX', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'AEGIS', count: 1 }]],
+    waves: [[{ type: 'PRISM_MAGE', count: 1 }, { type: 'RIFT_BLADE', count: 2 }, { type: 'BULWARK', count: 1 }]],
   },
   {
     room: 17,
@@ -448,8 +448,8 @@ export const ACT2_ROOMS = [
       { id: 's17_r', pairId: 's17_l', x: 518, y: 600, nx: -1, ny: 0, len: 84 },
     ],
     waves: [
-      [{ type: 'RONIN', count: 2 }, { type: 'LANCE', count: 2 }],
-      [{ type: 'DART', count: 4 }, { type: 'VEX', count: 2 }],
+      [{ type: 'SLIT_SNIPER', count: 2 }, { type: 'RONIN', count: 1 }],
+      [{ type: 'CRUCIBLE', count: 1 }, { type: 'RIFT_BLADE', count: 2 }],
     ],
   },
   {
@@ -474,8 +474,8 @@ export const ACT2_ROOMS = [
     ],
     apexGuaranteed: 1,
     waves: [
-      [{ type: 'AEGIS', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 1 }],
-      [{ type: 'LANCE', count: 2 }, { type: 'DART', count: 4 }],
+      [{ type: 'BULWARK', count: 1 }, { type: 'PRISM_MAGE', count: 2 }],
+      [{ type: 'SLIT_SNIPER', count: 2 }, { type: 'RIFT_BLADE', count: 2 }],
     ],
   },
   {
@@ -495,8 +495,8 @@ export const ACT2_ROOMS = [
       { id: 's19_r', pairId: 's19_l', x: 518, y: 420, nx: -1, ny: 0, len: 88 },
     ],
     waves: [
-      [{ type: 'AEGIS', count: 2 }, { type: 'LANCE', count: 2 }, { type: 'RONIN', count: 1 }, { type: 'VEX', count: 2 }],
-      [{ type: 'DART', count: 5 }, { type: 'AEGIS', count: 2 }, { type: 'RONIN', count: 1 }],
+      [{ type: 'BULWARK', count: 1 }, { type: 'CRUCIBLE', count: 1 }, { type: 'SLIT_SNIPER', count: 1 }],
+      [{ type: 'RIFT_BLADE', count: 2 }, { type: 'PRISM_MAGE', count: 1 }, { type: 'RONIN', count: 1 }],
     ],
   },
   {

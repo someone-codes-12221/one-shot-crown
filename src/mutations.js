@@ -47,12 +47,17 @@ export const MUTATIONS = [
       },
       onBounce(ctx) {
         if (!ctx.bullet?.isPrimary) return;
+        const lv = ctx.getLevel?.('prism_split') || 1;
+        const every = lv >= 2 ? 2 : 3;
         ctx.mutState.prismCount = (ctx.mutState.prismCount || 0) + 1;
-        if (ctx.mutState.prismCount % 3 === 0) {
+        if (ctx.mutState.prismCount % every === 0) {
           const baseAngle = Math.atan2(ctx.bullet.vy, ctx.bullet.vx);
-          const canShatter = ctx.bullet.tier >= 2;
+          const canShatter = ctx.bullet.tier >= 2 || lv >= 3;
           ctx.mutationFx.spawnPrismPhantom(ctx.bullet.x, ctx.bullet.y, baseAngle + Math.PI / 4, canShatter);
           ctx.mutationFx.spawnPrismPhantom(ctx.bullet.x, ctx.bullet.y, baseAngle - Math.PI / 4, canShatter);
+          if (lv >= 3) {
+            ctx.mutationFx.spawnPrismPhantom(ctx.bullet.x, ctx.bullet.y, baseAngle, true);
+          }
           ctx.audio.playPrismSplit();
         }
       },
@@ -132,23 +137,43 @@ export const MUTATIONS = [
     hooks: {
       onRoomStart(ctx) {
         ctx.mutState.zapTimer = 0;
+        ctx.mutState.prevArcPt = null;
       },
       onReset(ctx) {
         ctx.mutState.zapTimer = 0;
+        ctx.mutState.prevArcPt = null;
+      },
+      onBounce(ctx) {
+        const lv = ctx.getLevel?.('static_arc') || 1;
+        if (lv < 3 || !ctx.bullet?.isPrimary) return;
+        const pt = { x: ctx.bouncePoint.x, y: ctx.bouncePoint.y };
+        if (ctx.mutState.prevArcPt) {
+          const prev = ctx.mutState.prevArcPt;
+          if (Math.hypot(pt.x - prev.x, pt.y - prev.y) > 20) {
+            ctx.mutationFx.spawnTetherWire(prev.x, prev.y, pt.x, pt.y);
+            ctx.audio.playTetherZap();
+          }
+        }
+        ctx.mutState.prevArcPt = pt;
       },
       onTick(ctx) {
         if (!ctx.bullet?.active || ctx.bullet.capturedBy || ctx.bullet.tier < 2) return;
+        const lv = ctx.getLevel?.('static_arc') || 1;
         ctx.mutState.zapTimer = (ctx.mutState.zapTimer || 0) + ctx.dt;
-        if (ctx.mutState.zapTimer < 0.20) return;
+        if (ctx.mutState.zapTimer < (lv >= 2 ? 0.17 : 0.20)) return;
         ctx.mutState.zapTimer = 0;
 
+        const maxTargets = lv >= 2 ? 3 : 2;
+        const zapRange = lv >= 2 ? 94 : 72;
         let zapped = 0;
-        for (let i = 0; i < ctx.enemies.length && zapped < 2; i++) {
+        const hitList = [];
+        for (let i = 0; i < ctx.enemies.length && zapped < maxTargets; i++) {
           const e = ctx.enemies[i];
           if (!e.alive || e.spawningTimer > 0) continue;
           const dist = Math.hypot(e.x - ctx.bullet.x, e.y - ctx.bullet.y);
-          if (dist <= 72 + e.radius) {
+          if (dist <= zapRange + e.radius) {
             zapped++;
+            hitList.push(e);
             e.zapHits = (e.zapHits || 0) + 1;
             ctx.mutationFx.spawnStaticBolt(ctx.bullet.x, ctx.bullet.y, e.x, e.y);
             ctx.audio.playTetherZap();
@@ -156,6 +181,21 @@ export const MUTATIONS = [
               ctx.killEnemy(e, false);
             } else {
               e.stunTimer = 0.35;
+            }
+          }
+        }
+        // Lv.2+: Chain lightning between struck enemies and a nearby peer
+        if (lv >= 2 && hitList.length > 0) {
+          const src = hitList[0];
+          for (let i = 0; i < ctx.enemies.length; i++) {
+            const peer = ctx.enemies[i];
+            if (!peer.alive || peer.spawningTimer > 0 || hitList.includes(peer)) continue;
+            if (Math.hypot(peer.x - src.x, peer.y - src.y) <= 115 + peer.radius) {
+              peer.zapHits = (peer.zapHits || 0) + 1;
+              ctx.mutationFx.spawnStaticBolt(src.x, src.y, peer.x, peer.y);
+              if (peer.zapHits >= 2) ctx.killEnemy(peer, false);
+              else peer.stunTimer = Math.max(peer.stunTimer || 0, 0.35);
+              break;
             }
           }
         }
@@ -181,8 +221,10 @@ export const MUTATIONS = [
         if (!ctx.bullet?.isPrimary || ctx.bullet.hostileToPlayer) return;
         const hasReactor = ctx.hasSynergy?.('chain_reactor');
         if (ctx.bullet.tier !== 1 && !hasReactor) return;
+        const lv = ctx.getLevel?.('ricochet_amp') || 1;
+        const need = lv >= 3 ? 2 : (lv >= 2 ? 3 : 4);
         ctx.mutState.ampBounces = (ctx.mutState.ampBounces || 0) + 1;
-        if (ctx.mutState.ampBounces >= 4) {
+        if (ctx.mutState.ampBounces >= need) {
           ctx.mutState.ampBounces = 0;
           if (ctx.bullet.tier === 1) {
             ctx.bulletCtrl.upgradeTier(2);
@@ -237,8 +279,13 @@ export const MUTATIONS = [
     hooks: {
       onParry(ctx) {
         if (!ctx.parrySuccess) return;
-        const r = 145;
-        ctx.mutationFx.spawnShockRing(ctx.player.x, ctx.player.y, r, COLORS.playerArmor);
+        const lv = ctx.getLevel?.('overclocked_ring') || 1;
+        const r = lv >= 3 ? 210 : (lv >= 2 ? 185 : 145);
+        const push = lv >= 3 ? 84 : (lv >= 2 ? 72 : 58);
+        ctx.mutationFx.spawnShockRing(ctx.player.x, ctx.player.y, r, lv >= 3 ? COLORS.coreAccent : COLORS.playerArmor);
+        if (lv >= 3) {
+          ctx.resetDashCooldown?.();
+        }
         for (let i = 0; i < ctx.enemies.length; i++) {
           const e = ctx.enemies[i];
           if (!e.alive || e.spawningTimer > 0) continue;
@@ -246,12 +293,16 @@ export const MUTATIONS = [
           const dy = e.y - ctx.player.y;
           const dist = Math.hypot(dx, dy) || 1;
           if (dist <= r) {
-            e.x += (dx / dist) * 58;
-            e.y += (dy / dist) * 58;
-            if (e.type === 'LANCE' && (e.aiState === 'track' || e.aiState === 'lock')) {
+            e.x += (dx / dist) * push;
+            e.y += (dy / dist) * push;
+            if (lv >= 2) {
+              e.stunTimer = Math.max(e.stunTimer || 0, 0.32);
+            }
+            if ((e.type === 'LANCE' || e.type === 'SLIT_SNIPER') && (e.aiState === 'track' || e.aiState === 'lock' || e.aiState === 'warn')) {
               e.aiState = 'cooldown';
               e.aiTimer = 1.4;
               e.beamActive = false;
+              e.exitBeam = null;
             }
           }
         }
@@ -271,8 +322,11 @@ export const MUTATIONS = [
         if (!ctx.enemy) return;
         const vx = ctx.bullet?.active ? ctx.bullet.vx : 0;
         const vy = ctx.bullet?.active ? ctx.bullet.vy : -1;
+        const lv = ctx.getLevel?.('glass_shard') || 1;
         const baseAngle = Math.atan2(vy, vx);
-        const offsets = [-0.61, 0, 0.61]; // +/- 35 deg
+        const offsets = lv >= 3
+          ? [-0.72, -0.36, 0, 0.36, 0.72]
+          : (lv >= 2 ? [-0.66, -0.22, 0.22, 0.66] : [-0.61, 0, 0.61]);
         for (const off of offsets) {
           ctx.mutationFx.spawnGlassShard(ctx.enemy.x, ctx.enemy.y, baseAngle + off);
         }
@@ -334,7 +388,9 @@ export const MUTATIONS = [
         if (hasChronoSiphon) {
           ctx.mutState.chronoGauge = Math.min(1.1, (ctx.mutState.chronoGauge ?? 1.1) + 1.1 * 0.45);
         }
-        if (ctx.mutState.siphonCount >= 5) {
+        const lv = ctx.getLevel?.('siphon_edge') || 1;
+        const need = lv >= 3 ? 3 : (lv >= 2 ? 4 : 5);
+        if (ctx.mutState.siphonCount >= need) {
           ctx.mutState.siphonCount = 0;
           if (ctx.player.crownId === 'glass') {
             ctx.addScore?.(500);
@@ -538,6 +594,46 @@ export const OVERDRIVE_BOOSTS = [
 
 export const MUTATION_BY_ID = Object.fromEntries(MUTATIONS.map((m) => [m.id, m]));
 
+export function getMutationLevelDesc(mut, nextLevel) {
+  if (!mut) return '';
+  if (nextLevel <= 1) return mut.desc;
+  if (mut.id === 'static_arc') {
+    return nextLevel === 2
+      ? 'LV.2: Range 94px, 3 targets, AND chains lightning between nearby enemies.'
+      : 'LV.3: Leaves a live crackling Tether Wire along every wall bounce!';
+  }
+  if (mut.id === 'overclocked_ring') {
+    return nextLevel === 2
+      ? 'LV.2: +35% Parry ring & 185px shockwave stuns and interrupts rails.'
+      : 'LV.3: +45% Parry ring, 210px shockwave & INSTANTLY resets Phase Dash on every Parry!';
+  }
+  if (mut.id === 'prism_split') {
+    return nextLevel === 2
+      ? 'LV.2: Spawns phantom bullets every 2nd bounce instead of 3rd.'
+      : 'LV.3: Spawns a 3rd straight shattering phantom every 2nd bounce.';
+  }
+  if (mut.id === 'glass_shard') {
+    return nextLevel === 2 ? 'LV.2: Bursts 4 lethal kinetic splinters on kill.' : 'LV.3: Bursts 5 lethal kinetic splinters on kill.';
+  }
+  if (mut.id === 'siphon_edge') {
+    return nextLevel === 2 ? 'LV.2: Restores +1 Heart every 4 consecutive parries.' : 'LV.3: Restores +1 Heart every 3 consecutive parries.';
+  }
+  if (mut.id === 'ricochet_amp') {
+    return nextLevel === 2 ? 'LV.2: Overcharges Tier 1 -> Tier 2 every 3rd bounce.' : 'LV.3: Overcharges Tier 1 -> Tier 2 every 2nd bounce.';
+  }
+  return `LV.${nextLevel}: Amplifies ${mut.name} output, tempo & range significantly.`;
+}
+
+export function getMutationLevelBreakdown(mutOrId) {
+  const mut = typeof mutOrId === 'string' ? MUTATION_BY_ID[mutOrId] : mutOrId;
+  if (!mut) return [];
+  return [
+    { level: 1, text: mut.desc },
+    { level: 2, text: getMutationLevelDesc(mut, 2) },
+    { level: 3, text: getMutationLevelDesc(mut, 3) },
+  ];
+}
+
 export function createMutationManager(hookBus, synergyHelpers = {}) {
   const resolveActiveSynergies = typeof synergyHelpers.getActiveSynergies === 'function'
     ? synergyHelpers.getActiveSynergies
@@ -546,8 +642,13 @@ export function createMutationManager(hookBus, synergyHelpers = {}) {
     ? synergyHelpers.checkNewSynergies
     : () => [];
   const ownedIds = [];
+  const levels = {};
   const activeSynergyIds = [];
   const mutState = {};
+
+  function getLevel(id) {
+    return levels[id] || 0;
+  }
 
   function hasMutation(id) {
     return ownedIds.includes(id);
@@ -555,6 +656,10 @@ export function createMutationManager(hookBus, synergyHelpers = {}) {
 
   function hasSynergy(id) {
     return activeSynergyIds.includes(id);
+  }
+
+  function getLevelDesc(mut, nextLevel) {
+    return getMutationLevelDesc(mut, nextLevel);
   }
 
   function syncSynergies() {
@@ -571,17 +676,25 @@ export function createMutationManager(hookBus, synergyHelpers = {}) {
 
   function grantMutation(id) {
     const mut = MUTATION_BY_ID[id];
-    if (!mut || hasMutation(id)) return { granted: false, newSynergies: [] };
+    if (!mut) return { granted: false, upgraded: false, level: 0, newSynergies: [] };
+    if (hasMutation(id)) {
+      const curLv = levels[id] || 1;
+      if (curLv >= 3) return { granted: false, upgraded: false, level: curLv, newSynergies: [] };
+      levels[id] = curLv + 1;
+      return { granted: false, upgraded: true, level: levels[id], newSynergies: [] };
+    }
     ownedIds.push(id);
+    levels[id] = 1;
     hookBus.registerMutationHooks(mut);
     const newSynergies = syncSynergies();
-    return { granted: true, newSynergies };
+    return { granted: true, upgraded: false, level: 1, newSynergies };
   }
 
   function removeMutation(id) {
     const idx = ownedIds.indexOf(id);
     if (idx === -1) return false;
     ownedIds.splice(idx, 1);
+    delete levels[id];
     hookBus.unregisterMutationHooks(id);
     syncSynergies();
     return true;
@@ -589,6 +702,9 @@ export function createMutationManager(hookBus, synergyHelpers = {}) {
 
   function clearAll() {
     ownedIds.length = 0;
+    for (const k of Object.keys(levels)) {
+      delete levels[k];
+    }
     activeSynergyIds.length = 0;
     for (const k of Object.keys(mutState)) {
       delete mutState[k];
@@ -605,49 +721,76 @@ export function createMutationManager(hookBus, synergyHelpers = {}) {
   }
 
   function getStatusBadge(id, bullet) {
+    const lv = levels[id] || 1;
+    const lvTag = lv > 1 ? `L${lv}·` : '';
     if (id === 'siphon_edge') {
-      return `${mutState.siphonCount || 0}/5`;
+      const need = lv >= 3 ? 3 : (lv >= 2 ? 4 : 5);
+      return `${lvTag}${mutState.siphonCount || 0}/${need}`;
     }
     if (id === 'snowball') {
-      return `${(bullet?.radiusScale || 1).toFixed(1)}x`;
+      return `${lvTag}${(bullet?.radiusScale || 1).toFixed(1)}x`;
     }
     if (id === 'blink_swap') {
       const cd = mutState.blinkCd || 0;
-      return cd > 0 ? `${cd.toFixed(1)}s` : 'READY';
+      return `${lvTag}${cd > 0 ? `${cd.toFixed(1)}s` : 'RDY'}`;
     }
     if (id === 'chrono_yank') {
       const pct = Math.round(((mutState.chronoGauge ?? 1.1) / 1.1) * 100);
-      return `${pct}%`;
+      return `${lvTag}${pct}%`;
     }
     if (id === 'volatile_core') {
-      return `+${(mutState.bloodlustStacks || 0) * 10}%`;
+      return `${lvTag}+${(mutState.bloodlustStacks || 0) * 10}%`;
     }
-    if (id === 'overclocked_ring') return '+25%';
-    if (id === 'cursed_crown') return 'T3';
-    return 'ACTV';
+    if (id === 'overclocked_ring') return lv >= 3 ? 'L3·45%' : (lv >= 2 ? 'L2·35%' : '+25%');
+    if (id === 'cursed_crown') return `${lvTag}T3`;
+    return lv > 1 ? `LV.${lv}` : 'ACTV';
   }
 
-  function rollDraftCards(roomNum, rngNext = Math.random, maxCards = 3, excludeIds = [], loopCount = 1, partnerIds = []) {
+  function decorateCard(mut) {
+    const nextLevel = hasMutation(mut.id) ? Math.min(3, (levels[mut.id] || 1) + 1) : 1;
+    return {
+      ...mut,
+      offerLevel: nextLevel,
+      isUpgrade: nextLevel > 1,
+      desc: getLevelDesc(mut, nextLevel),
+    };
+  }
+
+  function rollDraftCards(roomNum, rngNext = Math.random, maxCards = 3, excludeIds = [], loopCount = 1, partnerIds = [], options = {}) {
     const allUnowned = MUTATIONS.filter((m) => !hasMutation(m.id));
-    if (allUnowned.length === 0) {
+    const upgradeable = MUTATIONS.filter((m) => hasMutation(m.id) && (levels[m.id] || 1) < 3);
+    const fullPool = allUnowned.concat(upgradeable);
+    if (fullPool.length === 0) {
       return OVERDRIVE_BOOSTS.slice(0, maxCards);
     }
 
     const exclSet = new Set(excludeIds);
-    const nonExcluded = allUnowned.filter((m) => !exclSet.has(m.id));
-    const available = (nonExcluded.length >= maxCards ? nonExcluded : allUnowned).slice();
+    const nonExcluded = fullPool.filter((m) => !exclSet.has(m.id));
+    const available = (nonExcluded.length >= maxCards ? nonExcluded : fullPool).slice();
     const picked = [];
+    const partnerSet = new Set(Array.isArray(partnerIds) ? partnerIds : []);
+
+    // Vault Door guarantee: either Synergy-partner OR Mutation Level-Up
+    if (options.guaranteeVaultReward && picked.length < maxCards) {
+      const synPool = available.filter((m) => !hasMutation(m.id) && partnerSet.has(m.id));
+      const upgPool = available.filter((m) => hasMutation(m.id));
+      const vPool = synPool.length > 0 ? synPool : upgPool;
+      if (vPool.length > 0) {
+        const chosen = vPool[Math.floor(rngNext() * vPool.length)];
+        picked.push(decorateCard(chosen));
+        available.splice(available.indexOf(chosen), 1);
+      }
+    }
 
     // Act I deterministic Synergy-partner bias (65% on R4, 85% on R6 & R8)
     const partnerBias = loopCount === 1
       ? (roomNum === 4 ? 0.65 : (roomNum === 6 || roomNum === 8 ? 0.85 : 0))
       : 0;
     if (partnerBias > 0 && picked.length < maxCards) {
-      const partnerSet = new Set(Array.isArray(partnerIds) ? partnerIds : []);
-      const partnerPool = available.filter((m) => partnerSet.has(m.id));
+      const partnerPool = available.filter((m) => !hasMutation(m.id) && partnerSet.has(m.id));
       if (partnerPool.length > 0 && rngNext() < partnerBias) {
         const chosenPartner = partnerPool[Math.floor(rngNext() * partnerPool.length)];
-        picked.push(chosenPartner);
+        picked.push(decorateCard(chosenPartner));
         available.splice(available.indexOf(chosenPartner), 1);
       }
     }
@@ -657,14 +800,23 @@ export function createMutationManager(hookBus, synergyHelpers = {}) {
       const rares = available.filter((m) => m.rarity === 'RARE');
       if (rares.length > 0) {
         const chosen = rares[Math.floor(rngNext() * rares.length)];
-        picked.push(chosen);
+        picked.push(decorateCard(chosen));
+        available.splice(available.indexOf(chosen), 1);
+      }
+    }
+
+    // Guarantee at most 1 upgrade slot naturally when owned mutations exist
+    if (picked.length < maxCards && upgradeable.length > 0 && rngNext() < 0.45) {
+      const upgAvail = available.filter((m) => hasMutation(m.id));
+      if (upgAvail.length > 0) {
+        const chosen = upgAvail[Math.floor(rngNext() * upgAvail.length)];
+        picked.push(decorateCard(chosen));
         available.splice(available.indexOf(chosen), 1);
       }
     }
 
     let guard = 0;
     while (picked.length < maxCards && available.length > 0 && ++guard < 64) {
-      // Cursed cards can appear from Room 2 onward at ~18% slot chance
       const allowCursed = roomNum >= 2;
       const nonCursed = available.filter((m) => m.rarity !== 'CURSED');
       const cursed = available.filter((m) => m.rarity === 'CURSED');
@@ -675,7 +827,7 @@ export function createMutationManager(hookBus, synergyHelpers = {}) {
       }
 
       const chosen = candidatePool[Math.floor(rngNext() * candidatePool.length)];
-      picked.push(chosen);
+      picked.push(decorateCard(chosen));
       available.splice(available.indexOf(chosen), 1);
     }
 
@@ -685,6 +837,8 @@ export function createMutationManager(hookBus, synergyHelpers = {}) {
   return {
     mutState,
     ownedIds,
+    levels,
+    getLevel,
     hasMutation,
     hasSynergy,
     grantMutation,

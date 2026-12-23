@@ -2,6 +2,7 @@
 import {
   ARENA_WIDTH,
   ARENA_HEIGHT,
+  ARENA_BOUNDS,
   ARENA_POLYGON,
   WALL_SEGMENTS,
   WALL_INSET,
@@ -1406,6 +1407,91 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
       .stroke({ width: 1.4, color: COLORS.tier3 });
     shieldGroup.addChild(horns);
     root.addChild(shieldGroup);
+  } else if (type === 'RIFT_BLADE') {
+    const bladeBody = new PIXI.Graphics();
+    bladeBody
+      .poly([16, 0, -10, -12, -5, 0, -10, 12])
+      .fill({ color: COLORS.enemyDark })
+      .stroke({ width: 1.8, color: 0x38BDF8 });
+    bladeBody
+      .poly([10, 0, -6, -5, -2, 0, -6, 5])
+      .fill({ color: 0x38BDF8, alpha: 0.9 });
+    root.addChild(bladeBody);
+  } else if (type === 'PRISM_MAGE') {
+    const pts = [];
+    for (let i = 0; i < 5; i++) {
+      const a = (i * Math.PI * 2) / 5;
+      pts.push(Math.cos(a) * 16, Math.sin(a) * 16);
+    }
+    const body = new PIXI.Graphics();
+    body
+      .poly(pts)
+      .fill({ color: COLORS.enemySlate })
+      .stroke({ width: 1.8, color: 0x38BDF8 });
+    root.addChild(body);
+    prismCore = new PIXI.Graphics();
+    prismCore
+      .poly([0, -7, 7, 0, 0, 7, -7, 0])
+      .fill({ color: COLORS.coreAccent })
+      .stroke({ width: 1, color: COLORS.playerArmor });
+    root.addChild(prismCore);
+  } else if (type === 'SLIT_SNIPER') {
+    outerFrame = new PIXI.Graphics();
+    outerFrame
+      .poly([19, 0, 0, -11, -14, 0, 0, 11])
+      .fill({ color: COLORS.enemyDark })
+      .stroke({ width: 1.8, color: COLORS.tier3 });
+    root.addChild(outerFrame);
+    prismCore = new PIXI.Graphics();
+    prismCore
+      .poly([7, 0, 0, -5, -7, 0, 0, 5])
+      .fill({ color: 0x38BDF8 })
+      .stroke({ width: 1, color: COLORS.playerArmor });
+    root.addChild(prismCore);
+  } else if (type === 'BULWARK') {
+    const r = 21;
+    const pts = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      pts.push(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const hex = new PIXI.Graphics();
+    hex
+      .poly(pts)
+      .fill({ color: 0x1A202C })
+      .stroke({ width: 2.2, color: COLORS.enemySteel });
+    hex.rect(-17, -5, 5, 10).fill({ color: COLORS.tier3 });
+    root.addChild(hex);
+
+    shieldGroup = new PIXI.Container();
+    const shieldPlate = new PIXI.Graphics();
+    const halfArc = (95 * Math.PI) / 180;
+    const outerPts = [];
+    const innerPts = [];
+    for (let i = 0; i <= 14; i++) {
+      const a = -halfArc + (i / 14) * (halfArc * 2);
+      outerPts.push(Math.cos(a) * 29, Math.sin(a) * 29);
+      innerPts.unshift(Math.cos(a) * 22, Math.sin(a) * 22);
+    }
+    shieldPlate
+      .poly(outerPts.concat(innerPts))
+      .fill({ color: COLORS.coreAccent, alpha: 0.92 })
+      .stroke({ width: 1.6, color: COLORS.playerArmor });
+    shieldGroup.addChild(shieldPlate);
+    root.addChild(shieldGroup);
+  } else if (type === 'CRUCIBLE') {
+    const shell = new PIXI.Graphics();
+    shell
+      .rect(-21, -21, 42, 42)
+      .fill({ color: COLORS.enemyDark })
+      .stroke({ width: 2.4, color: COLORS.bronzeShield });
+    root.addChild(shell);
+    innerRune = new PIXI.Graphics();
+    innerRune
+      .poly([0, -11, 11, 0, 0, 11, -11, 0])
+      .fill({ color: COLORS.tier3, alpha: 0.85 })
+      .stroke({ width: 1.2, color: COLORS.playerArmor });
+    root.addChild(innerRune);
   }
 
   function updateSpawnTelegraph(active, progress, x, y, facing, elapsed) {
@@ -1614,6 +1700,121 @@ export function createEnemyRig(type, enemyLayer, beamLayer) {
         beamGfx
           .rect(bx0 + i * (segW + 2), by0, segW, 5)
           .fill({ color: i < hpCur ? COLORS.coreAccent : 0x1A1E29, alpha: 0.92 })
+          .stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.7 });
+      }
+    } else if (type === 'RIFT_BLADE') {
+      root.rotation = facing;
+      if (enemy.aiState === 'windup') {
+        root.scale.set(0.82 * popScale, 1.22 * popScale);
+        const lx = enemy.x + Math.cos(enemy.lungeAngle || facing) * 140;
+        const ly = enemy.y + Math.sin(enemy.lungeAngle || facing) * 140;
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(lx, ly)
+          .stroke({ width: 2.0, color: 0x38BDF8, alpha: 0.72 });
+      } else if (enemy.aiState === 'lunge') {
+        root.scale.set(1.42 * popScale, 0.64 * popScale);
+        const tx = enemy.x - Math.cos(enemy.lungeAngle || facing) * 34;
+        const ty = enemy.y - Math.sin(enemy.lungeAngle || facing) * 34;
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(tx, ty)
+          .stroke({ width: 3.0, color: 0x38BDF8, alpha: 0.68 });
+      } else {
+        root.scale.set(popScale);
+      }
+    } else if (type === 'PRISM_MAGE') {
+      root.rotation = elapsed * 0.9;
+      root.scale.set(popScale);
+      if (prismCore) prismCore.rotation = -elapsed * 3.0;
+    } else if (type === 'SLIT_SNIPER') {
+      root.rotation = facing;
+      root.scale.set(popScale);
+      if (prismCore) prismCore.rotation = elapsed * 2.5;
+      if (enemy.aiState === 'warn') {
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(enemy.beamEndX, enemy.beamEndY)
+          .stroke({ width: 2.0, color: COLORS.tier3, alpha: 0.68 });
+        if (enemy.exitBeam) {
+          beamGfx
+            .moveTo(enemy.exitBeam.x1, enemy.exitBeam.y1)
+            .lineTo(enemy.exitBeam.x2, enemy.exitBeam.y2)
+            .stroke({ width: 2.0, color: 0x38BDF8, alpha: 0.75 });
+        }
+      } else if (enemy.aiState === 'fire') {
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(enemy.beamEndX, enemy.beamEndY)
+          .stroke({ width: 10, color: COLORS.tier3, alpha: 0.78 });
+        beamGfx
+          .moveTo(enemy.x, enemy.y)
+          .lineTo(enemy.beamEndX, enemy.beamEndY)
+          .stroke({ width: 3.6, color: COLORS.playerArmor, alpha: 1 });
+        if (enemy.exitBeam) {
+          beamGfx
+            .moveTo(enemy.exitBeam.x1, enemy.exitBeam.y1)
+            .lineTo(enemy.exitBeam.x2, enemy.exitBeam.y2)
+            .stroke({ width: 10, color: 0x38BDF8, alpha: 0.8 });
+          beamGfx
+            .moveTo(enemy.exitBeam.x1, enemy.exitBeam.y1)
+            .lineTo(enemy.exitBeam.x2, enemy.exitBeam.y2)
+            .stroke({ width: 3.6, color: COLORS.playerArmor, alpha: 1 });
+        }
+      }
+    } else if (type === 'BULWARK') {
+      root.rotation = facing;
+      root.scale.set(popScale);
+      const recoil = Number.isFinite(enemy.shieldRecoil) ? enemy.shieldRecoil : 0;
+      if (shieldGroup) shieldGroup.position.set(-recoil, 0);
+      const hpMax = enemy.maxHp || 2;
+      const hpCur = Math.max(0, enemy.hp || 0);
+      const barW = 34;
+      const bx0 = enemy.x - barW * 0.5;
+      const by0 = enemy.y - enemy.radius - 13;
+      const segW = (barW - 4) / hpMax;
+      for (let i = 0; i < hpMax; i++) {
+        beamGfx
+          .rect(bx0 + i * (segW + 2), by0, segW, 5)
+          .fill({ color: i < hpCur ? COLORS.coreAccent : 0x1A1E29, alpha: 0.92 })
+          .stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.7 });
+      }
+    } else if (type === 'CRUCIBLE') {
+      root.rotation = 0;
+      root.scale.set(popScale);
+      if (innerRune) {
+        innerRune.rotation = elapsed * (enemy.coreExposed ? 4.5 : 1.0);
+        innerRune.scale.set(enemy.coreExposed ? 1.25 : 0.9);
+      }
+      const pr = enemy.pulseRadius || 96;
+      if (enemy.aiState === 'warn') {
+        const p = 1 - Math.max(0, Math.min(1, enemy.aiTimer / 0.85));
+        beamGfx
+          .circle(enemy.pulseX, enemy.pulseY, pr)
+          .stroke({ width: 2.0, color: COLORS.tier3, alpha: 0.45 + p * 0.45 });
+        beamGfx
+          .circle(enemy.pulseX, enemy.pulseY, Math.max(12, pr * p))
+          .stroke({ width: 1.5, color: COLORS.coreAccent, alpha: 0.7 });
+      } else if (enemy.aiState === 'fire') {
+        beamGfx
+          .circle(enemy.pulseX, enemy.pulseY, pr)
+          .fill({ color: COLORS.tier3, alpha: 0.24 })
+          .stroke({ width: 4.5, color: COLORS.playerArmor, alpha: 0.95 });
+      } else if (enemy.aiState === 'exposed') {
+        beamGfx
+          .circle(enemy.x, enemy.y, enemy.radius + 7)
+          .stroke({ width: 2.0, color: COLORS.coreAccent, alpha: 0.75 });
+      }
+      const hpMax = enemy.maxHp || 3;
+      const hpCur = Math.max(0, enemy.hp || 0);
+      const barW = 40;
+      const bx0 = enemy.x - barW * 0.5;
+      const by0 = enemy.y - enemy.radius - 13;
+      const segW = (barW - 6) / hpMax;
+      for (let i = 0; i < hpMax; i++) {
+        beamGfx
+          .rect(bx0 + i * (segW + 2), by0, segW, 5)
+          .fill({ color: i < hpCur ? COLORS.tier3 : 0x1A1E29, alpha: 0.92 })
           .stroke({ width: 1, color: COLORS.playerArmor, alpha: 0.7 });
       }
     }
@@ -2096,6 +2297,7 @@ export function createMutationFxLayer(worldContainer) {
   const wires = []; // max 4
   const phantoms = []; // max 12
   const phantomShards = []; // max 12 (Split Prism isolated shards)
+  const mageOrbs = []; // max 10 (Prism-Mage hostile orbs)
   const shards = []; // max 18
   const mines = []; // max 10
   const echoSlashes = []; // max 4
@@ -2140,6 +2342,22 @@ export function createMutationFxLayer(worldContainer) {
       bouncesLeft: 1,
       life: 1.4,
       maxLife: 1.4,
+    });
+  }
+
+  function spawnMageOrb(x, y, angle, speed = 260, canSplit = true) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(angle)) return;
+    if (mageOrbs.length >= 10) mageOrbs.shift();
+    mageOrbs.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      radius: 7,
+      bouncesLeft: 1,
+      canSplit,
+      life: 3.2,
+      maxLife: 3.2,
     });
   }
 
@@ -2281,6 +2499,7 @@ export function createMutationFxLayer(worldContainer) {
     wires.length = 0;
     phantoms.length = 0;
     phantomShards.length = 0;
+    mageOrbs.length = 0;
     shards.length = 0;
     mines.length = 0;
     echoSlashes.length = 0;
@@ -2369,6 +2588,16 @@ export function createMutationFxLayer(worldContainer) {
         ])
         .fill({ color: 0x38BDF8, alpha: 0.9 * alpha })
         .stroke({ width: 1.1, color: COLORS.playerArmor, alpha: 0.95 * alpha });
+    }
+
+    // Prism-Mage Hostile Orbs
+    for (let i = 0; i < mageOrbs.length; i++) {
+      const o = mageOrbs[i];
+      const alpha = Math.max(0.2, Math.min(1, o.life / (o.maxLife || 3.2)));
+      phantomGfx
+        .circle(o.x, o.y, o.radius)
+        .fill({ color: 0x38BDF8, alpha: 0.85 * alpha })
+        .stroke({ width: 1.8, color: COLORS.tier3, alpha: 0.95 * alpha });
     }
 
     // Glass Shards
@@ -2533,6 +2762,7 @@ export function createMutationFxLayer(worldContainer) {
     wires,
     phantoms,
     phantomShards,
+    mageOrbs,
     shards,
     mines,
     echoSlashes,
@@ -2540,6 +2770,7 @@ export function createMutationFxLayer(worldContainer) {
     spawnTetherWire,
     spawnPrismPhantom,
     spawnPhantomShard,
+    spawnMageOrb,
     spawnGlassShard,
     spawnPhantomMine,
     spawnEchoSlash,
@@ -2836,4 +3067,422 @@ export function createFloorChalkLayer(parentContainer) {
   }
 
   return { setColor, markAction, resetRun, update };
+}
+
+/**
+ * Physical Ink Shards bursting from enemies & high Style Ranks.
+ * Magnet-snap cleanly into the player on room clear.
+ */
+export function createInkShardsLayer(parentContainer) {
+  const container = new PIXI.Container();
+  const gfx = new PIXI.Graphics();
+  container.addChild(gfx);
+  parentContainer.addChild(container);
+
+  const shards = []; // max 80
+
+  function spawnBurst(x, y, count = 3, color = 0x38BDF8, valueEach = 1) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const n = Math.max(1, Math.min(18, Math.floor(count)));
+    for (let i = 0; i < n; i++) {
+      if (shards.length >= 80) shards.shift();
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 75 + Math.random() * 145;
+      shards.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        value: valueEach,
+        color,
+        magnet: false,
+        life: 16,
+      });
+    }
+  }
+
+  function magnetAll() {
+    for (let i = 0; i < shards.length; i++) {
+      shards[i].magnet = true;
+    }
+  }
+
+  function update(dt, playerX, playerY, elapsed, onCollect) {
+    gfx.clear();
+    if (shards.length === 0) return;
+
+    for (let i = shards.length - 1; i >= 0; i--) {
+      const s = shards[i];
+      s.life -= dt;
+      const dx = playerX - s.x;
+      const dy = playerY - s.y;
+      const dist = Math.hypot(dx, dy) || 1;
+
+      if (dist < 92) s.magnet = true;
+
+      if (s.magnet) {
+        const pull = 680;
+        s.vx = (dx / dist) * pull;
+        s.vy = (dy / dist) * pull;
+      } else {
+        const damp = Math.exp(-5.8 * dt);
+        s.vx *= damp;
+        s.vy *= damp;
+      }
+
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.x = Math.max(ARENA_BOUNDS.minX + 12, Math.min(ARENA_BOUNDS.maxX - 12, s.x));
+      s.y = Math.max(ARENA_BOUNDS.minY + 12, Math.min(ARENA_BOUNDS.maxY - 12, s.y));
+
+      if (dist <= 22 || s.life <= 0) {
+        if (dist <= 22 || s.magnet) {
+          onCollect?.(s.value);
+        }
+        shards.splice(i, 1);
+        continue;
+      }
+
+      const r = 8.5 + Math.sin(elapsed * 10 + i) * 1.2;
+      gfx
+        .circle(s.x, s.y, r + 4)
+        .stroke({ width: 1.4, color: s.color, alpha: 0.42 });
+      gfx
+        .poly([s.x, s.y - r, s.x + r * 0.72, s.y, s.x, s.y + r, s.x - r * 0.72, s.y])
+        .fill({ color: s.color, alpha: 0.98 })
+        .stroke({ width: 1.5, color: COLORS.playerArmor, alpha: 0.98 });
+    }
+  }
+
+  function clear() {
+    shards.length = 0;
+    gfx.clear();
+  }
+
+  return {
+    spawnBurst,
+    magnetAll,
+    update,
+    clear,
+    getCount: () => shards.length,
+  };
+}
+
+/**
+ * Physical top-wall branching chalk doorways (Mutation / Vault / Shrine / Market / Boss).
+ */
+export function createRoomDoorsLayer(parentContainer) {
+  const container = new PIXI.Container();
+  container.visible = false;
+  const gfx = new PIXI.Graphics();
+  const labelLayer = new PIXI.Container();
+  container.addChild(gfx);
+  container.addChild(labelLayer);
+  parentContainer.addChild(container);
+
+  let activeDoors = [];
+  let textNodes = [];
+  let openAnim = 0;
+
+  const titleStyle = new PIXI.TextStyle({
+    fontFamily: '"Silkscreen", "IBM Plex Mono", monospace',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1,
+    fill: COLORS.playerArmor,
+    align: 'center',
+  });
+  const subStyle = new PIXI.TextStyle({
+    fontFamily: '"IBM Plex Mono", monospace',
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    fill: COLORS.coreAccent,
+    align: 'center',
+  });
+
+  function clearTextNodes() {
+    for (const n of textNodes) {
+      n.removeFromParent();
+      n.destroy();
+    }
+    textNodes = [];
+  }
+
+  function open(doors = []) {
+    clearTextNodes();
+    activeDoors = doors.map((d) => ({ ...d }));
+    openAnim = 0;
+    container.visible = activeDoors.length > 0;
+
+    for (const d of activeDoors) {
+      const t = new PIXI.Text({
+        text: d.label,
+        style: new PIXI.TextStyle({
+          fontFamily: '"Silkscreen", "IBM Plex Mono", monospace',
+          fontSize: 12,
+          fontWeight: '700',
+          letterSpacing: 1,
+          fill: d.color || COLORS.playerArmor,
+          align: 'center',
+        }),
+      });
+      t.anchor.set(0.5);
+      t.position.set(d.x, d.y + 42);
+      labelLayer.addChild(t);
+      textNodes.push(t);
+
+      const s = new PIXI.Text({
+        text: d.sub || 'DASH IN',
+        style: new PIXI.TextStyle({
+          fontFamily: '"IBM Plex Mono", monospace',
+          fontSize: 9,
+          fontWeight: '700',
+          letterSpacing: 0.8,
+          fill: COLORS.playerArmor,
+          align: 'center',
+        }),
+      });
+      s.alpha = 0.82;
+      s.anchor.set(0.5);
+      s.position.set(d.x, d.y + 57);
+      labelLayer.addChild(s);
+      textNodes.push(s);
+    }
+  }
+
+  function update(dt, elapsed, playerX, playerY) {
+    if (!container.visible || activeDoors.length === 0) return null;
+    openAnim = Math.min(1, openAnim + dt * 5.2);
+    gfx.clear();
+
+    let enteredDoor = null;
+    for (let i = 0; i < activeDoors.length; i++) {
+      const d = activeDoors[i];
+      const hw = (d.w * 0.5) * openAnim;
+      const h = d.h;
+      const pulse = 0.65 + 0.35 * Math.sin(elapsed * 7 + i * 1.4);
+      const near = Math.abs(playerX - d.x) <= d.w * 0.55 && playerY <= d.y + 72;
+
+      gfx
+        .rect(d.x - hw, d.y - 8, hw * 2, h)
+        .fill({ color: 0x050608, alpha: 0.96 })
+        .stroke({ width: near ? 4.2 : 2.8, color: d.color, alpha: 0.95 });
+
+      gfx
+        .rect(d.x - hw - 5, d.y - 11, hw * 2 + 10, h + 6)
+        .stroke({ width: 1.2, color: d.color, alpha: pulse * 0.55 });
+
+      // Downward chalk chevron beacon
+      const chevY = d.y + h + 28 + Math.sin(elapsed * 8 + i) * 3;
+      gfx
+        .moveTo(d.x - 10, chevY - 5)
+        .lineTo(d.x, chevY + 4)
+        .lineTo(d.x + 10, chevY - 5)
+        .stroke({ width: 1.8, color: d.color, alpha: pulse * 0.78 });
+
+      if (openAnim >= 0.45 && Math.abs(playerX - d.x) <= d.w * 0.48 && playerY <= d.y + 52) {
+        enteredDoor = d;
+      }
+    }
+
+    return enteredDoor;
+  }
+
+  function close() {
+    clearTextNodes();
+    activeDoors = [];
+    container.visible = false;
+    gfx.clear();
+  }
+
+  return {
+    open,
+    update,
+    close,
+    isOpen: () => container.visible && activeDoors.length > 0,
+    getDoors: () => activeDoors,
+  };
+}
+
+/**
+ * Mid-Run Black Market (Rooms 4, 8, 14, 18): 3-4 chalk pedestals + shootable hanging reroll bell.
+ */
+export function createBlackMarketLayer(parentContainer) {
+  const container = new PIXI.Container();
+  container.visible = false;
+  const gfx = new PIXI.Graphics();
+  const labelLayer = new PIXI.Container();
+  container.addChild(gfx);
+  container.addChild(labelLayer);
+  parentContainer.addChild(container);
+
+  let offers = [];
+  let textNodes = [];
+  let bell = { x: 270, y: 265, r: 22, rerollsLeft: 1, flash: 0 };
+  let holdSlot = -1;
+  let holdProgress = 0;
+
+  function clearLabels() {
+    for (const n of textNodes) {
+      n.removeFromParent();
+      n.destroy();
+    }
+    textNodes = [];
+  }
+
+  function makeText(text, x, y, size, color, alpha = 1) {
+    const t = new PIXI.Text({
+      text,
+      style: new PIXI.TextStyle({
+        fontFamily: '"Silkscreen", "IBM Plex Mono", monospace',
+        fontSize: size,
+        fontWeight: '700',
+        fill: color,
+        align: 'center',
+        wordWrap: true,
+        wordWrapWidth: 108,
+      }),
+    });
+    t.anchor.set(0.5);
+    t.position.set(x, y);
+    t.alpha = alpha;
+    labelLayer.addChild(t);
+    textNodes.push(t);
+    return t;
+  }
+
+  function rebuildLabels() {
+    clearLabels();
+    makeText('BLACK MARKET', 270, 180, 16, COLORS.coreAccent, 0.96);
+    makeText('STAND IN CIRCLE TO BUY · SHOOT BELL TO REROLL', 270, 206, 9, COLORS.playerArmor, 0.65);
+
+    makeText(
+      bell.rerollsLeft > 0 ? `REROLL BELL (${bell.rerollsLeft})` : 'BELL EMPTY',
+      bell.x,
+      bell.y + 38,
+      9,
+      bell.rerollsLeft > 0 ? COLORS.coreAccent : 0x666B7A,
+      bell.rerollsLeft > 0 ? 0.92 : 0.45
+    );
+
+    for (const o of offers) {
+      makeText(o.bought ? 'SOLD' : o.name, o.x, o.y - 54, 10, o.bought ? 0x666B7A : o.color, o.bought ? 0.55 : 0.98);
+      if (!o.bought) {
+        makeText(o.sub, o.x, o.y + 50, 8, COLORS.playerArmor, 0.8);
+        makeText(`◆ ${o.cost}`, o.x, o.y + 68, 10, COLORS.coreAccent, 0.95);
+      }
+    }
+  }
+
+  function open(nextOffers, rerollsLeft = 1) {
+    offers = nextOffers.map((o) => ({ ...o }));
+    bell = { x: 270, y: 265, r: 22, rerollsLeft, flash: 0 };
+    holdSlot = -1;
+    holdProgress = 0;
+    container.visible = true;
+    rebuildLabels();
+  }
+
+  function setOffers(nextOffers, rerollsLeft) {
+    offers = nextOffers.map((o) => ({ ...o }));
+    bell.rerollsLeft = rerollsLeft;
+    bell.flash = 0.25;
+    holdSlot = -1;
+    holdProgress = 0;
+    rebuildLabels();
+  }
+
+  function markBought(slot) {
+    const o = offers.find((it) => it.slot === slot);
+    if (o) o.bought = true;
+    holdSlot = -1;
+    holdProgress = 0;
+    rebuildLabels();
+  }
+
+  function update(dt, elapsed, playerX, playerY, inkShards, onBuy) {
+    if (!container.visible) return;
+    if (bell.flash > 0) bell.flash = Math.max(0, bell.flash - dt);
+    gfx.clear();
+
+    // Hanging Brass Bell
+    const bellCol = bell.rerollsLeft > 0 ? (bell.flash > 0 ? COLORS.playerArmor : COLORS.coreAccent) : 0x3A3F4D;
+    gfx
+      .circle(bell.x, bell.y, bell.r)
+      .fill({ color: 0x101218, alpha: 0.95 })
+      .stroke({ width: bell.flash > 0 ? 3.5 : 2.2, color: bellCol });
+    gfx
+      .poly([bell.x - 8, bell.y + 8, bell.x - 5, bell.y - 7, bell.x + 5, bell.y - 7, bell.x + 8, bell.y + 8])
+      .fill({ color: bellCol, alpha: 0.9 });
+
+    let insideSlot = -1;
+    for (const o of offers) {
+      const affordable = inkShards >= o.cost;
+      const dist = Math.hypot(playerX - o.x, playerY - o.y);
+      const isInside = !o.bought && dist <= o.r + 14;
+      if (isInside && affordable) insideSlot = o.slot;
+
+      const col = o.bought ? 0x323746 : (affordable ? o.color : 0x555B6E);
+      gfx
+        .circle(o.x, o.y, o.r)
+        .fill({ color: 0x0B0D12, alpha: 0.92 })
+        .stroke({ width: isInside ? 3.2 : 2.0, color: col, alpha: o.bought ? 0.35 : 0.95 });
+
+      if (!o.bought) {
+        const pulseR = 14 + Math.sin(elapsed * 5 + o.slot) * 2.5;
+        gfx
+          .poly([o.x, o.y - pulseR, o.x + pulseR, o.y, o.x, o.y + pulseR, o.x - pulseR, o.y])
+          .stroke({ width: 1.5, color: col, alpha: affordable ? 0.9 : 0.38 });
+      }
+
+      if (insideSlot === o.slot && holdSlot === o.slot && holdProgress > 0) {
+        const endA = -Math.PI * 0.5 + holdProgress * Math.PI * 2;
+        gfx
+          .arc(o.x, o.y, o.r + 7, -Math.PI * 0.5, endA)
+          .stroke({ width: 3.5, color: COLORS.coreAccent, alpha: 0.98 });
+      }
+    }
+
+    if (insideSlot !== -1) {
+      if (holdSlot !== insideSlot) {
+        holdSlot = insideSlot;
+        holdProgress = 0;
+      } else {
+        holdProgress += dt / 0.55;
+        if (holdProgress >= 1) {
+          const offer = offers.find((it) => it.slot === insideSlot);
+          holdSlot = -1;
+          holdProgress = 0;
+          if (offer && !offer.bought) onBuy?.(offer);
+        }
+      }
+    } else {
+      holdSlot = -1;
+      holdProgress = 0;
+    }
+  }
+
+  function checkBellHit(bulletX, bulletY, bulletR = 8) {
+    if (!container.visible || bell.rerollsLeft <= 0) return false;
+    return Math.hypot(bulletX - bell.x, bulletY - bell.y) <= bell.r + bulletR;
+  }
+
+  function close() {
+    clearLabels();
+    offers = [];
+    container.visible = false;
+    gfx.clear();
+  }
+
+  return {
+    open,
+    setOffers,
+    markBought,
+    update,
+    checkBellHit,
+    close,
+    isOpen: () => container.visible,
+    getBell: () => bell,
+  };
 }

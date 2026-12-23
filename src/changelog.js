@@ -1,6 +1,32 @@
-export const CURRENT_VERSION = 'v1.8.0';
+export const CURRENT_VERSION = 'v2.0.0';
 
 export const PATCH_NOTES = [
+  {
+    version: 'v2.0.0',
+    title: 'ROGUELITE LOOP: DOORS, BLACK MARKET, LEVELS & INK ALTAR',
+    tag: 'MAJOR // V2.0',
+    changes: [
+      'Pick Your Next Door: 2 glowing top-wall chalk doorways (Mutation Cyan, Vault Crimson, Shrine Bone) open after clears—dash or walk right through.',
+      'Mid-Run Black Market (R04, R08, R14, R18): Spend physical Ink Shards on 3–4 chalk pedestals (Patch Up / Gilded Guard, Forge Upgrade, Contraband, VIP Dice) and shoot the brass bell to reroll stock.',
+      'Physical Ink Shards burst from enemies & A/S/CROWN Style Ranks and magnet-snap into you on room clear.',
+      'Build Ramping: Start every Act with 2+ Draft Rerolls and level owned mutations Lv.1 -> Lv.2 -> Lv.3 (Static Arc chains lightning & leaves live wires; Overclocked Ring stuns & resets Phase Dash on Parry!).',
+      'The Ink Altar: Bank permanent Crown Shards every run and spend them off Title on Extra Vitality, Loaded Dice, Blood Dividend, Head Start & VIP Market (with Altar ON/OFF toggle).',
+      'Added 4 Debug Console commands: shards, crownshards, market, door (54 total commands).',
+    ],
+  },
+  {
+    version: 'v1.9.0',
+    title: 'ACT II ENEMY ROSTER (5 NEW ARCHETYPES)',
+    tag: 'ACT II // ENEMIES',
+    changes: [
+      'Added RIFT-BLADE (R11): blinks through paired Wall-Warp Slits before a cyan dash-slash lunge.',
+      'Added PRISM-MAGE (R12): orbits mid-range firing cyan orbs that split off Split Prisms.',
+      'Added SLIT-SNIPER (R13): portal railgun firing dual-segment beams straight through Wall-Warp Slits.',
+      'Added BULWARK (R14): 2 HP heavy shield tank deflecting straight Tier 1 & Tier 2 shots (±95° arc).',
+      'Added CRUCIBLE (R15): 3 HP mortar juggernaut emitting shockwave rings before exposing its core.',
+      'Updated Enemy Dossier (14 entries), spawn debug command, ACT2_ROOMS pacing, and ?v=1.9.0 cache sync.',
+    ],
+  },
   {
     version: 'v1.8.0',
     title: 'THE RAM, ACT II (R11–R20) & THE RIFT WARDEN',

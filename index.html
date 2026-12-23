@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#08090C" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>ONE-SHOT CROWN // v1.8.0</title>
+  <title>ONE-SHOT CROWN // v2.0.0</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230E1015'/%3E%3Cpolygon points='4,24 6,10 12,16 16,6 20,16 26,10 28,24' fill='%23F5B841'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=IBM+Plex+Mono:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" />
-  <link rel="stylesheet" href="./style.css?v=1.8.0" />
+  <link rel="stylesheet" href="./style.css?v=2.0.0c" />
   <script type="importmap">
     {
       "imports": {
@@ -30,7 +30,7 @@
     <aside class="sidebar sidebar-left" aria-label="Game Status">
       <div class="panel-header">
         <div class="brand-tag">ISSUE 01 // ZINE EDITION <span id="god-badge" class="god-badge hidden">[GOD]</span></div>
-        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v1.8.0</span></h1>
+        <h1 class="game-title">ONE-SHOT CROWN <span class="version">// v2.0.0</span></h1>
       </div>
 
       <div class="panel-section">
@@ -53,6 +53,11 @@
           <span class="metric-key">STYLE RANK</span>
           <span id="desktop-style-badge" class="hud-style-badge rank-C">C</span>
         </div>
+        <div class="metric-row">
+          <span class="metric-key">INK SHARDS</span>
+          <span id="desktop-shards" class="metric-val chain-val">&#9670; 0</span>
+        </div>
+        <div id="desktop-guard-badge" class="guard-badge hidden">&#9672; GILDED GUARD READY</div>
         <div id="desktop-hearts" class="hearts-row" aria-label="Player Hearts">
           <span class="heart-diamond full"></span>
           <span class="heart-diamond full"></span>
@@ -94,14 +99,17 @@
       </div>
 
       <div class="panel-section mut-section">
-        <div class="section-label">ACTIVE MUTATIONS</div>
+        <div class="section-row-head">
+          <div class="section-label">ACTIVE MUTATIONS</div>
+          <button id="desktop-build-btn" class="hud-btn" type="button">GUIDE</button>
+        </div>
         <div id="desktop-mutations" class="desktop-mut-list">
           <div class="mut-empty">NONE ACQUIRED</div>
         </div>
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">ARENA 540×960 // v1.8.0</div>
+        <div class="arena-spec">ARENA 540×960 // v2.0.0</div>
       </div>
     </aside>
 
@@ -118,28 +126,25 @@
             </div>
             <span id="mobile-tier-badge" class="tier-badge tier-1">T1</span>
             <span id="mobile-score" class="mobile-val score-val">0</span>
-            <span id="hud-style-badge" class="hud-style-badge rank-C" aria-label="Style Rank">
-              <span id="hud-style-rank">C</span>
-              <span class="hud-style-track"><span id="hud-style-fill" class="hud-style-fill"></span></span>
-            </span>
           </div>
           <div class="mobile-hud-center">
             <span id="mobile-daily-badge" class="daily-badge hidden">D</span>
             <span id="mobile-room" class="mobile-val">R01</span>
-            <span class="mobile-hud-sep">/</span>
+            <span class="mobile-hud-sep">·</span>
             <span id="mobile-enemies" class="mobile-val">E00</span>
-            <span class="mobile-hud-sep">/</span>
-            <span id="mobile-parry-chain" class="mobile-val chain-val">x0</span>
+            <span id="mobile-parry-chain" class="mobile-val chain-val hidden">x0</span>
           </div>
           <div class="mobile-hud-actions">
-            <span id="mobile-rerolls" class="mobile-reroll-pill">&#8635;0</span>
-            <span id="mobile-pacing-tag" class="mobile-pacing-tag">D:R02</span>
+            <span id="hud-style-badge" class="hud-style-badge rank-C" aria-label="Style Rank">
+              <span id="hud-style-rank">C</span>
+              <span class="hud-style-track"><span id="hud-style-fill" class="hud-style-fill"></span></span>
+            </span>
+            <span id="mobile-shards" class="mobile-shards-pill">&#9670;0</span>
+            <span id="mobile-guard-badge" class="mobile-guard-pill hidden">&#9672;</span>
+            <button id="mobile-build-btn" class="hud-btn mobile-build-btn" type="button" aria-label="Check Mutations">MUT 0</button>
             <button id="mobile-pause-btn" class="hud-btn" type="button" aria-label="Pause Options">&#9881;</button>
           </div>
         </header>
-
-        <!-- Mobile Compact Mutation Strip -->
-        <div id="mobile-mutations" class="mobile-mut-strip" aria-label="Active Mutations"></div>
 
         <!-- Flawless Room Toast -->
         <div id="flawless-toast" class="flawless-toast hidden" aria-live="polite">FLAWLESS +500</div>
@@ -190,7 +195,7 @@
               <rect x="8" y="39" width="48" height="3" fill="#F4F4F0"/>
             </svg>
           </div>
-          <button id="title-patch-btn" class="title-version title-patch-btn" type="button" title="View Patch Notes">ISSUE 01 // v1.8.0 <span id="title-patch-new" class="patch-new-badge hidden">NEW</span></button>
+          <button id="title-patch-btn" class="title-version title-patch-btn" type="button" title="View Patch Notes">ISSUE 01 // v2.0.0 <span id="title-patch-new" class="patch-new-badge hidden">NEW</span></button>
           <h2 class="title-logo">ONE-SHOT<br/>CROWN</h2>
 
           <!-- Crown Selector Strip -->
@@ -214,7 +219,10 @@
               <button id="title-records-btn" class="title-btn-util" type="button">RECORDS</button>
               <button id="title-options-btn" class="title-btn-util" type="button">OPTIONS &#9881;</button>
             </div>
-            <button id="title-patch-notes-btn" class="title-btn-util" type="button">PATCH NOTES <span id="title-patch-new-btn" class="patch-new-badge hidden">NEW</span></button>
+            <div class="title-util-row two-col">
+              <button id="title-altar-btn" class="title-btn-util title-btn-altar" type="button">INK ALTAR <span id="title-crown-shards" class="altar-shard-pill">&#9670;0</span></button>
+              <button id="title-patch-notes-btn" class="title-btn-util" type="button">PATCH NOTES <span id="title-patch-new-btn" class="patch-new-badge hidden">NEW</span></button>
+            </div>
           </div>
 
           <div id="title-controls-hint" class="title-controls-hint">
@@ -233,6 +241,30 @@
               <button id="decrees-clear-btn" class="overlay-btn dark-btn" type="button">CLEAR ALL</button>
               <button id="decrees-close-btn" class="overlay-btn gold-btn" type="button">DONE</button>
             </div>
+          </div>
+        </div>
+
+        <!-- Active Build & Mutation Level Guide Modal -->
+        <div id="modal-build" class="end-overlay hidden" role="dialog" aria-label="Mutations and Level Guide">
+          <div class="overlay-card build-card">
+            <div class="overlay-tag tag-gold">LOADOUT // LEVEL GUIDE</div>
+            <h2 class="overlay-title">MUTATIONS</h2>
+            <div id="build-modal-list" class="build-modal-list"></div>
+            <button id="build-close-btn" class="overlay-btn gold-btn" type="button">RESUME</button>
+          </div>
+        </div>
+
+        <!-- Ink Altar (Permanent Meta-Progression) Modal -->
+        <div id="modal-altar" class="end-overlay hidden" role="dialog" aria-label="The Ink Altar">
+          <div class="overlay-card altar-card">
+            <div class="overlay-tag tag-gold">META-PROGRESSION // PERMANENT</div>
+            <h2 class="overlay-title">THE INK ALTAR</h2>
+            <div class="altar-top-bar">
+              <span class="altar-balance">CROWN SHARDS: <strong id="altar-shards-val">&#9670; 0</strong></span>
+              <button id="altar-toggle-btn" class="opt-toggle is-on" type="button">ALTAR: ON</button>
+            </div>
+            <div id="altar-upgrades-list" class="altar-upgrades-list"></div>
+            <button id="altar-close-btn" class="overlay-btn gold-btn" type="button">CLOSE</button>
           </div>
         </div>
 
@@ -361,6 +393,7 @@
               <div class="stat-row"><span>BEST PARRY CHAIN</span><strong><span id="go-chain">x0</span> <span id="go-nb-chain" class="new-best hidden">NEW BEST</span></strong></div>
               <div class="stat-row"><span>TOTAL KILLS</span><strong id="go-kills">00</strong></div>
               <div class="stat-row"><span>PEAK STYLE</span><strong id="gameover-peak-style">C</strong></div>
+              <div class="stat-row"><span>CROWN SHARDS</span><strong id="go-crown-shards" class="chain-val">+0</strong></div>
             </div>
             <div class="pause-actions">
               <button id="retry-btn" class="overlay-btn" type="button">RETRY RUN [R / SPACE]</button>
@@ -380,6 +413,7 @@
               <div class="stat-row"><span>BEST PARRY CHAIN</span><strong><span id="vic-chain">x0</span> <span id="vic-nb-chain" class="new-best hidden">NEW BEST</span></strong></div>
               <div class="stat-row"><span>TOTAL KILLS</span><strong id="vic-kills">00</strong></div>
               <div class="stat-row"><span>PEAK STYLE</span><strong id="victory-peak-style">C</strong></div>
+              <div class="stat-row"><span>CROWN SHARDS</span><strong id="vic-crown-shards" class="chain-val">+0</strong></div>
             </div>
             <div class="pause-actions">
               <button id="overdrive-btn" class="overlay-btn gold-btn" type="button">ENTER OVERDRIVE (LOOP 2)</button>
@@ -392,7 +426,7 @@
         <!-- Backtick (`) Debug Console Overlay -->
         <div id="debug-console" class="debug-console hidden" role="dialog" aria-label="Debug Console">
           <div class="debug-header">
-            <span>CROWN TERMINAL // v1.8.0</span>
+            <span>CROWN TERMINAL // v2.0.0</span>
             <span class="debug-hint">TAB AUTOCOMPLETE · ESC CLOSE</span>
           </div>
           <div id="debug-log" class="debug-log"></div>
@@ -458,11 +492,11 @@
       </div>
 
       <div class="panel-footer">
-        <div class="arena-spec">MIDNIGHT ZINE // v1.8.0</div>
+        <div class="arena-spec">MIDNIGHT ZINE // v2.0.0</div>
       </div>
     </aside>
   </div>
 
-  <script type="module" src="./src/main.js?v=1.8.0"></script>
+  <script type="module" src="./src/main.js?v=2.0.0c"></script>
 </body>
 </html>

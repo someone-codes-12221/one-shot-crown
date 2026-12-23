@@ -3,10 +3,11 @@ import { getDraftRoomsForLoop, COLORS } from './config.js';
 import { CROWNS, CROWN_ORDER, getCrownDef } from './crowns.js';
 import { DECREES, DECREE_ORDER, computeRunScoreMultiplier } from './decrees.js';
 import { getReadySynergyForCard } from './synergies.js';
-import { MUTATION_BY_ID } from './mutations.js';
+import { MUTATIONS, MUTATION_BY_ID, getMutationLevelBreakdown } from './mutations.js';
 import { PALETTES, PALETTE_ORDER, getPaletteDef, applyPaletteToDocument } from './palettes.js';
 import { DOSSIER_ENTRIES, DOSSIER_ORDER } from './dossier.js';
 import { CURRENT_VERSION, PATCH_NOTES } from './changelog.js';
+import { ALTAR_ORDER, ALTAR_UPGRADES } from './altar.js';
 
 const SEEN_PATCH_KEY = 'osc_seen_patch_version';
 
@@ -51,6 +52,19 @@ export function createDraftAndHudUI(callbacks = {}) {
   const modalPatchNotes = document.getElementById('modal-patch-notes');
   const patchNotesList = document.getElementById('patch-notes-list');
   const patchNotesCloseBtn = document.getElementById('patch-notes-close-btn');
+  const titleAltarBtn = document.getElementById('title-altar-btn');
+  const titleCrownShardsEl = document.getElementById('title-crown-shards');
+  const modalAltar = document.getElementById('modal-altar');
+  const altarShardsValEl = document.getElementById('altar-shards-val');
+  const altarToggleBtn = document.getElementById('altar-toggle-btn');
+  const altarUpgradesListEl = document.getElementById('altar-upgrades-list');
+  const altarCloseBtn = document.getElementById('altar-close-btn');
+  const desktopShardsEl = document.getElementById('desktop-shards');
+  const mobileShardsEl = document.getElementById('mobile-shards');
+  const desktopGuardBadgeEl = document.getElementById('desktop-guard-badge');
+  const mobileGuardBadgeEl = document.getElementById('mobile-guard-badge');
+  const goCrownShardsEl = document.getElementById('go-crown-shards');
+  const vicCrownShardsEl = document.getElementById('vic-crown-shards');
   const titleControlsHint = document.getElementById('title-controls-hint');
 
   const recordsOverlay = document.getElementById('records-overlay');
@@ -71,7 +85,11 @@ export function createDraftAndHudUI(callbacks = {}) {
   const sidebarDailyBestEl = document.getElementById('sidebar-daily-best');
 
   const mobileHudEl = document.getElementById('mobile-hud');
-  const mobileMutsEl = document.getElementById('mobile-mutations');
+  const mobileBuildBtn = document.getElementById('mobile-build-btn');
+  const desktopBuildBtn = document.getElementById('desktop-build-btn');
+  const modalBuild = document.getElementById('modal-build');
+  const buildModalList = document.getElementById('build-modal-list');
+  const buildCloseBtn = document.getElementById('build-close-btn');
   const desktopScoreEl = document.getElementById('desktop-score');
   const desktopMultEl = document.getElementById('desktop-mult');
   const mobileScoreEl = document.getElementById('mobile-score');
@@ -93,7 +111,6 @@ export function createDraftAndHudUI(callbacks = {}) {
   const godBadgeEl = document.getElementById('god-badge');
 
   const desktopPacingEl = document.getElementById('desktop-pacing-tag');
-  const mobilePacingEl = document.getElementById('mobile-pacing-tag');
   const bannerPacingEl = document.getElementById('room-banner-pacing');
 
   const bossHudEl = document.getElementById('boss-hud');
@@ -124,7 +141,6 @@ export function createDraftAndHudUI(callbacks = {}) {
   const desktopCrownTag = document.getElementById('desktop-crown-tag');
   const desktopDecreesTag = document.getElementById('desktop-decrees-tag');
   const desktopRerollsEl = document.getElementById('desktop-rerolls');
-  const mobileRerollsEl = document.getElementById('mobile-rerolls');
   const draftRerollBtn = document.getElementById('draft-reroll-btn');
   const unlockToastEl = document.getElementById('unlock-toast');
   const unlockToastNameEl = document.getElementById('unlock-toast-name');
@@ -184,6 +200,190 @@ export function createDraftAndHudUI(callbacks = {}) {
   let titleOpen = true;
   let recordsOpen = false;
   let patchNotesOpen = false;
+  let altarOpen = false;
+  let buildOpen = false;
+  let lastOwnedBuild = [];
+  let lastSynergiesBuild = [];
+  let lastGetLevelFn = () => 1;
+  let altarMgrRef = null;
+
+  function renderBuildModal() {
+    if (!buildModalList) return;
+    const synHtml = lastSynergiesBuild.length > 0
+      ? `<div class="build-section-label">ACTIVE DUO SYNERGIES</div>` +
+        lastSynergiesBuild.map((s) => `
+          <div class="build-mut-card" style="--mut-accent:var(--ink-gold)">
+            <div class="build-mut-head">
+              <span class="build-mut-name">&#9889; ${s.name}</span>
+              <span class="build-mut-lv">SYNERGY</span>
+            </div>
+            <div class="build-lv-row is-active">${s.desc}</div>
+          </div>
+        `).join('')
+      : '';
+
+    const ownedSet = new Set(lastOwnedBuild.map((m) => m.id));
+    const ownedHtml = lastOwnedBuild.length > 0
+      ? `<div class="build-section-label">EQUIPPED MUTATIONS (${lastOwnedBuild.length})</div>` +
+        lastOwnedBuild.map((m) => {
+          const lv = lastGetLevelFn(m.id) || 1;
+          const rows = getMutationLevelBreakdown(m).map((r) => `
+            <div class="build-lv-row ${r.level <= lv ? 'is-active' : ''}">
+              <span class="build-lv-tag">LV.${r.level}</span>${r.text.replace(/^LV\.\d+:\s*/i, '')}
+            </div>
+          `).join('');
+          return `
+            <div class="build-mut-card" style="--mut-accent:${m.color}">
+              <div class="build-mut-head">
+                <span class="build-mut-name">${m.name}</span>
+                <span class="build-mut-lv">LV.${lv} / 3</span>
+              </div>
+              <div class="build-lv-rows">${rows}</div>
+            </div>
+          `;
+        }).join('')
+      : `<div class="build-section-label">EQUIPPED MUTATIONS (0)</div><div class="mut-empty">CLEAR ROOMS TO DRAFT MUTATIONS</div>`;
+
+    const unowned = MUTATIONS.filter((m) => !ownedSet.has(m.id));
+    const codexHtml = unowned.length > 0
+      ? `<div class="build-section-label">LEVEL CODEX (${unowned.length} UNLOCKED IN POOL)</div>` +
+        unowned.map((m) => {
+          const rows = getMutationLevelBreakdown(m).map((r) => `
+            <div class="build-lv-row">
+              <span class="build-lv-tag">LV.${r.level}</span>${r.text.replace(/^LV\.\d+:\s*/i, '')}
+            </div>
+          `).join('');
+          return `
+            <div class="build-mut-card" style="--mut-accent:${m.color};opacity:0.78">
+              <div class="build-mut-head">
+                <span class="build-mut-name">${m.name}</span>
+                <span class="build-mut-lv">${m.rarity}</span>
+              </div>
+              <div class="build-lv-rows">${rows}</div>
+            </div>
+          `;
+        }).join('')
+      : '';
+
+    buildModalList.innerHTML = synHtml + ownedHtml + codexHtml;
+  }
+
+  function openBuildModal() {
+    if (draftOpen || pauseOpen || buildOpen) return;
+    buildOpen = true;
+    renderBuildModal();
+    modalBuild?.classList.remove('hidden');
+    callbacks.onPauseChange?.(true);
+  }
+
+  function closeBuildModal() {
+    if (!buildOpen) return;
+    buildOpen = false;
+    modalBuild?.classList.add('hidden');
+    callbacks.onPauseChange?.(false);
+  }
+
+  mobileBuildBtn?.addEventListener('click', openBuildModal);
+  desktopBuildBtn?.addEventListener('click', openBuildModal);
+  buildCloseBtn?.addEventListener('click', closeBuildModal);
+  modalBuild?.addEventListener('click', (e) => {
+    if (e.target === modalBuild) closeBuildModal();
+  });
+
+  function bindAltarManager(mgr) {
+    altarMgrRef = mgr;
+    syncAltarHud();
+  }
+
+  function syncAltarHud() {
+    if (!altarMgrRef) return;
+    const st = altarMgrRef.getAltarState();
+    if (titleCrownShardsEl) titleCrownShardsEl.textContent = `◆${st.crownShards}`;
+    if (altarShardsValEl) altarShardsValEl.textContent = `◆ ${st.crownShards}`;
+    if (altarToggleBtn) {
+      altarToggleBtn.textContent = st.enabled ? 'ALTAR: ON' : 'ALTAR: OFF';
+      altarToggleBtn.classList.toggle('is-on', st.enabled);
+    }
+  }
+
+  function renderAltarUpgrades() {
+    if (!altarUpgradesListEl || !altarMgrRef) return;
+    const st = altarMgrRef.getAltarState();
+    syncAltarHud();
+    altarUpgradesListEl.innerHTML = ALTAR_ORDER.map((id) => {
+      const def = ALTAR_UPGRADES[id];
+      const rank = st.ranks[id] || 0;
+      const isMax = rank >= def.maxRank;
+      const nextCost = isMax ? null : def.costs[rank];
+      const canBuy = nextCost !== null && st.crownShards >= nextCost;
+      const btnText = isMax ? 'MAXED' : `◆ ${nextCost}`;
+      return `
+        <div class="altar-row" style="--altar-color:${def.color}">
+          <div class="altar-row-meta">
+            <div class="altar-row-head">
+              <span class="altar-row-name">${def.name}</span>
+              <span class="altar-row-rank">LV ${rank}/${def.maxRank}</span>
+            </div>
+            <div class="altar-row-desc">${def.desc(Math.max(1, rank))}</div>
+          </div>
+          <button type="button" class="altar-buy-btn" data-altar-id="${id}" ${canBuy ? '' : 'disabled'}>${btnText}</button>
+        </div>
+      `;
+    }).join('');
+
+    altarUpgradesListEl.querySelectorAll('.altar-buy-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-altar-id');
+        const res = altarMgrRef.buyUpgrade(id);
+        if (res.ok) {
+          callbacks.onAltarBuy?.(res);
+          renderAltarUpgrades();
+        }
+      });
+    });
+  }
+
+  function openAltar() {
+    altarOpen = true;
+    renderAltarUpgrades();
+    modalAltar?.classList.remove('hidden');
+  }
+
+  function closeAltar() {
+    altarOpen = false;
+    modalAltar?.classList.add('hidden');
+  }
+
+  titleAltarBtn?.addEventListener('click', openAltar);
+  altarCloseBtn?.addEventListener('click', closeAltar);
+  modalAltar?.addEventListener('click', (e) => {
+    if (e.target === modalAltar) closeAltar();
+  });
+  altarToggleBtn?.addEventListener('click', () => {
+    if (!altarMgrRef) return;
+    const next = !altarMgrRef.getAltarState().enabled;
+    altarMgrRef.setEnabled(next);
+    renderAltarUpgrades();
+  });
+
+  function updateShardsHud(count = 0) {
+    const safe = Math.max(0, Math.floor(Number(count) || 0));
+    if (desktopShardsEl) desktopShardsEl.textContent = `◆ ${safe}`;
+    if (mobileShardsEl) mobileShardsEl.textContent = `◆${safe}`;
+  }
+
+  function updateGuardHud(count = 0) {
+    const has = (Number(count) || 0) > 0;
+    desktopGuardBadgeEl?.classList.toggle('hidden', !has);
+    mobileGuardBadgeEl?.classList.toggle('hidden', !has);
+  }
+
+  function setCrownShardsEarned(earned = 0, total = 0) {
+    const text = `+${earned} (◆ ${total})`;
+    if (goCrownShardsEl) goCrownShardsEl.textContent = text;
+    if (vicCrownShardsEl) vicCrownShardsEl.textContent = text;
+    syncAltarHud();
+  }
 
   function syncPatchNewBadge() {
     let seen = '';
@@ -515,7 +715,6 @@ export function createDraftAndHudUI(callbacks = {}) {
 
   function updateRerollsHud(count) {
     if (desktopRerollsEl) desktopRerollsEl.innerHTML = `&#8635; ${count}`;
-    if (mobileRerollsEl) mobileRerollsEl.innerHTML = `&#8635;${count}`;
     if (draftRerollBtn) {
       draftRerollBtn.disabled = count <= 0;
       draftRerollBtn.innerHTML = `&#8635; REROLL [${count}] <span class="reroll-hotkey">[R]</span>`;
@@ -848,19 +1047,23 @@ export function createDraftAndHudUI(callbacks = {}) {
     cards.forEach((card, idx) => {
       const readySyn = getReadySynergyForCard(card.id, ownedIds);
       const partnerName = readySyn ? (MUTATION_BY_ID[readySyn.partnerId]?.name || readySyn.partnerId) : '';
-      const synTagHtml = readySyn
+      const synTagHtml = readySyn && !card.isUpgrade
         ? `<div class="synergy-ready-tag">&#9889; SYNERGY READY // ${readySyn.synergy.name}</div><div class="synergy-partner-sub">+ ${partnerName}</div>`
+        : '';
+      const upgradeTagHtml = card.isUpgrade
+        ? `<div class="draft-upgrade-tag ${card.offerLevel >= 3 ? 'is-max' : ''}">${card.offerLevel >= 3 ? 'MAX // LV.3' : 'UPGRADE // LV.2'}</div>`
         : '';
 
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `draft-card${readySyn ? ' synergy-ready' : ''}`;
+      btn.className = `draft-card${readySyn && !card.isUpgrade ? ' synergy-ready' : ''}${card.isUpgrade ? ' is-upgrade' : ''}`;
       btn.setAttribute('data-index', `0${idx + 1}`);
       btn.style.setProperty('--card-accent', card.color);
       btn.innerHTML = `
         <span class="card-key-num">${idx + 1}</span>
         <div class="card-icon">${card.iconSvg}</div>
         <div class="card-body">
+          ${upgradeTagHtml}
           ${synTagHtml}
           <div class="card-tags">
             <span class="rarity-pill rarity-${card.rarity}">${card.rarity}</span>
@@ -901,7 +1104,11 @@ export function createDraftAndHudUI(callbacks = {}) {
       else if (e.code === 'KeyR') triggerDraftReroll();
       return;
     }
-    if (titleOpen && !pauseOpen && !recordsOpen && !patchNotesOpen && (e.code === 'Space' || e.code === 'Enter')) {
+    if (altarOpen && e.key === 'Escape') {
+      closeAltar();
+      return;
+    }
+    if (titleOpen && !pauseOpen && !recordsOpen && !patchNotesOpen && !altarOpen && (e.code === 'Space' || e.code === 'Enter')) {
       e.preventDefault();
       callbacks.onStartRun?.(false);
     }
@@ -965,10 +1172,6 @@ export function createDraftAndHudUI(callbacks = {}) {
       desktopPacingEl.textContent = text;
       desktopPacingEl.className = `pacing-tag ${cls}`;
     }
-    if (mobilePacingEl) {
-      mobilePacingEl.textContent = mobileText;
-      mobilePacingEl.className = `mobile-pacing-tag ${cls}`;
-    }
     if (bannerPacingEl) {
       bannerPacingEl.textContent = text;
     }
@@ -998,7 +1201,14 @@ export function createDraftAndHudUI(callbacks = {}) {
     }
   }
 
-  function syncActiveMutations(ownedList, getStatusFn, activeSynergies = []) {
+  function syncActiveMutations(ownedList, getStatusFn, activeSynergies = [], getLevelFn = () => 1) {
+    lastOwnedBuild = Array.isArray(ownedList) ? ownedList : [];
+    lastSynergiesBuild = Array.isArray(activeSynergies) ? activeSynergies : [];
+    lastGetLevelFn = typeof getLevelFn === 'function' ? getLevelFn : (() => 1);
+    if (mobileBuildBtn) {
+      mobileBuildBtn.textContent = `MUT ${lastOwnedBuild.length}`;
+    }
+
     if (desktopMutsEl) {
       if (ownedList.length === 0 && activeSynergies.length === 0) {
         desktopMutsEl.innerHTML = '<div class="mut-empty">NONE ACQUIRED</div>';
@@ -1024,19 +1234,6 @@ export function createDraftAndHudUI(callbacks = {}) {
           .join('');
         desktopMutsEl.innerHTML = synHtml + mutHtml;
       }
-    }
-
-    if (mobileMutsEl) {
-      const synBadges = activeSynergies
-        .map((s) => `<span class="mobile-synergy-badge">&#9889;${s.name.split(' ')[0].slice(0, 5)}</span>`)
-        .join('');
-      const mutBadges = ownedList
-        .map((m) => {
-          const short = m.name.split(' ')[0].slice(0, 5);
-          return `<span class="mobile-mut-badge" style="border-color:${m.color};color:${m.color}">${short}</span>`;
-        })
-        .join('');
-      mobileMutsEl.innerHTML = synBadges + mutBadges;
     }
   }
 
@@ -1149,6 +1346,17 @@ export function createDraftAndHudUI(callbacks = {}) {
     openPatchNotes,
     closePatchNotes,
     isPatchNotesOpen: () => patchNotesOpen,
+    bindAltarManager,
+    syncAltarHud,
+    openAltar,
+    closeAltar,
+    isAltarOpen: () => altarOpen,
+    openBuildModal,
+    closeBuildModal,
+    isBuildOpen: () => buildOpen,
+    updateShardsHud,
+    updateGuardHud,
+    setCrownShardsEarned,
     syncRecords,
     setDailyModeBadge,
     updateScoreHud,

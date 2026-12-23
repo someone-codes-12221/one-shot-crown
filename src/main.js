@@ -34,7 +34,10 @@ import {
   createCutFrameLayer,
   createRoomTransitionLayer,
   createFloorChalkLayer,
-} from './sprites.js';
+  createInkShardsLayer,
+  createRoomDoorsLayer,
+  createBlackMarketLayer,
+} from './sprites.js?v=2.0.0b';
 import { createBossRig } from './bossVisuals.js';
 import { createArbiterBoss } from './boss.js';
 import { createInputController } from './input.js';
@@ -55,6 +58,8 @@ import {
   checkHostileBulletHit,
   checkPlayerEnemyContact,
   checkLanceBeamHit,
+  checkSlitSniperBeamHit,
+  checkCruciblePulseHit,
   checkBossCleaveHit,
   checkBossInkWaveHit,
   checkBossChalkLineHit,
@@ -64,16 +69,18 @@ import { createFxManager } from './fx.js';
 import { createAudioEngine } from './audio.js';
 import { createMusicEngine } from './music.js';
 import { createHookBus } from './hooks.js';
-import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js?v=1.8.0';
-import { createDraftAndHudUI } from './ui.js?v=1.8.0';
+import { MUTATIONS, MUTATION_BY_ID, createMutationManager } from './mutations.js?v=2.0.0c';
+import { createDraftAndHudUI } from './ui.js?v=2.0.0c';
 import { createDebugConsole } from './debugConsole.js';
 import { createRunRNG } from './rng.js';
 import { createRecordsManager } from './records.js';
 import { CROWNS, getCrownDef } from './crowns.js';
 import { DECREES, computeRunScoreMultiplier } from './decrees.js';
-import { SYNERGIES, SYNERGY_ORDER, getActiveSynergies, checkNewSynergies } from './synergies.js?v=1.8.0';
+import { SYNERGIES, SYNERGY_ORDER, getActiveSynergies, checkNewSynergies } from './synergies.js?v=2.0.0';
 import { rollGreedDeals } from './greed.js';
 import { PALETTES, getPaletteDef } from './palettes.js';
+import { createAltarManager, computeCrownShardReward } from './altar.js';
+import { isBlackMarketRoom, rollNextDoors, rollBlackMarketOffers } from './doors.js';
 import {
   resetStyleRank,
   addStyle,
@@ -83,7 +90,19 @@ import {
   getStyleSnapshot,
 } from './styleRank.js';
 
-const KILL_POINTS = { DART: 100, AEGIS: 180, LANCE: 180, VEX: 220, RONIN: 240, RAM: 600 };
+const KILL_POINTS = {
+  DART: 100,
+  AEGIS: 180,
+  LANCE: 180,
+  VEX: 220,
+  RONIN: 240,
+  RAM: 600,
+  RIFT_BLADE: 220,
+  PRISM_MAGE: 240,
+  SLIT_SNIPER: 260,
+  BULWARK: 320,
+  CRUCIBLE: 380,
+};
 
 // Stop localhost Service Worker cache poisoning during local dev; register SW on GitHub Pages / prod
 if (typeof window !== 'undefined' && navigator.serviceWorker) {
@@ -235,7 +254,9 @@ async function bootstrap() {
         gameState === 'SPAWNING' ||
         gameState === 'BOSS_INTRO' ||
         gameState === 'BOSS_DEFEAT' ||
-        gameState === 'ROOM_CLEAR';
+        gameState === 'ROOM_CLEAR' ||
+        gameState === 'DOOR_CHOICE' ||
+        gameState === 'MARKET';
       const z = gameState === 'COMBAT' ? cameraZoom : 1;
       const off = inCombat ? fx.getCameraOffset() : { x: 0, y: 0 };
       const sx = Number.isFinite(off.x) ? off.x : 0;
@@ -256,6 +277,9 @@ async function bootstrap() {
     const aimLaser = createAimLaser(worldContainer);
     const dustPool = createDustPool(worldContainer);
     const mutationFx = createMutationFxLayer(worldContainer);
+    const inkShards = createInkShardsLayer(worldContainer);
+    const roomDoors = createRoomDoorsLayer(worldContainer);
+    const blackMarket = createBlackMarketLayer(worldContainer);
     const beamLayer = new PIXI.Container();
     const enemyLayer = new PIXI.Container();
 
@@ -294,6 +318,7 @@ async function bootstrap() {
     const mutMgr = createMutationManager(hookBus, { getActiveSynergies, checkNewSynergies });
     const rng = createRunRNG();
     const recordsMgr = createRecordsManager();
+    const altarMgr = createAltarManager();
 
     // HUD & Overlay Elements
     const desktopHearts = document.getElementById('desktop-hearts');
@@ -342,6 +367,11 @@ async function bootstrap() {
     let runElapsedSec = 0;
     let tookDamageThisRoom = false;
     let overdriveEdgeMult = 1.0;
+    let runInkShards = 0;
+    let currentDoorType = 'mutation';
+    let marketRerollsLeft = 1;
+    let bossesClearedThisRun = 0;
+    let pendingNextRoomIdx = 0;
     let stateTimer = 0;
     let introElapsed = 0;
     let introSlitPlayed = false;
@@ -397,12 +427,30 @@ async function bootstrap() {
     }
 
     function awardReroll(count = 1) {
-      rerolls = Math.min(5, rerolls + count);
+      rerolls = Math.min(8, rerolls + count);
       ui.updateRerollsHud(rerolls);
+    }
+
+    function addInkShards(amount) {
+      const n = Math.max(0, Math.floor(Number(amount) || 0));
+      if (n <= 0) return;
+      runInkShards += n;
+      ui.updateShardsHud(runInkShards);
+    }
+
+    function spawnShardsBurst(x, y, baseCount, color = 0x38BDF8) {
+      const bonuses = altarMgr.getActiveBonuses(rng.isDaily());
+      const doorMult = currentDoorType === 'vault' ? 2.0 : 1.0;
+      const total = Math.max(1, Math.round(baseCount * doorMult * (bonuses.shardMult || 1)));
+      inkShards.spawnBurst(x, y, Math.min(12, total), color, Math.max(1, Math.ceil(total / Math.min(12, total))));
     }
 
     function grantMutationWithSynergy(id) {
       const res = mutMgr.grantMutation(id);
+      if (res?.upgraded) {
+        const mutName = MUTATION_BY_ID[id]?.name || id;
+        ui.showBannerToast(`${mutName} // LV.${res.level}`);
+      }
       if (res?.newSynergies?.length) {
         for (const syn of res.newSynergies) {
           ui.showSynergyToast(syn.name);
@@ -451,9 +499,12 @@ async function bootstrap() {
       onPaletteChange: (paletteId) => {
         applyActivePalette(paletteId);
       },
+      onAltarBuy: () => {
+        audio.playCardPick();
+      },
       onPauseChange: (paused) => {
-        inputCtrl.setDisabled(paused || dbg.isOpen() || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE');
-        music.setMuffled(paused || gameState === 'DRAFT' || dbg.isOpen());
+        inputCtrl.setDisabled(paused || dbg.isOpen() || ui.isBuildOpen() || gameState === 'DRAFT' || gameState === 'BOSS_INTRO' || gameState === 'TITLE');
+        music.setMuffled(paused || ui.isBuildOpen() || gameState === 'DRAFT' || dbg.isOpen());
       },
       onStartRun: (isDaily) => {
         try {
@@ -469,6 +520,7 @@ async function bootstrap() {
     });
 
     ui.bindUnlockManager(recordsMgr);
+    ui.bindAltarManager(altarMgr);
     applyActivePalette(ui.getSelectedPalette());
     music.setEnabled(ui.settings.musicEnabled);
     const unlockMusicOnce = () => {
@@ -530,6 +582,14 @@ async function bootstrap() {
           ui.closePatchNotes();
           return;
         }
+        if (ui.isAltarOpen()) {
+          ui.closeAltar();
+          return;
+        }
+        if (ui.isBuildOpen()) {
+          ui.closeBuildModal();
+          return;
+        }
         if (ui.isRecordsOpen()) {
           ui.closeRecords();
           return;
@@ -543,7 +603,7 @@ async function bootstrap() {
         }
         ui.openPause();
       } else if ((e.code === 'Space' || e.code === 'Enter') && gameState === 'TITLE') {
-        if (ui.isPauseOpen() || ui.isRecordsOpen() || ui.isDecreesOpen() || ui.isPatchNotesOpen()) return;
+        if (ui.isPauseOpen() || ui.isRecordsOpen() || ui.isDecreesOpen() || ui.isPatchNotesOpen() || ui.isAltarOpen()) return;
         const activeTag = document.activeElement?.tagName;
         if (activeTag === 'BUTTON' && e.code === 'Enter') return; // let focused button click handle Enter
         e.preventDefault();
@@ -596,6 +656,10 @@ async function bootstrap() {
         if (snap.rank === 'S' || snap.rank === 'CROWN') {
           fx.triggerHaptic([12, 18]);
         }
+      }
+      if (gameState === 'COMBAT' && snap.rankIndex >= 2) {
+        const bonusShards = snap.rank === 'CROWN' ? 3 : (snap.rank === 'S' ? 2 : 1);
+        spawnShardsBurst(player.state.x, player.state.y, bonusShards, 0xF5B841);
       }
       ui.updateStyleHud(snap);
       return snap;
@@ -700,6 +764,7 @@ async function bootstrap() {
         sparks,
         audio,
         hasSynergy: (id) => mutMgr.hasSynergy(id),
+        getLevel: (id) => mutMgr.getLevel(id),
         pushBulletOutOfWalls,
         teleportPlayerSafe,
         killEnemy,
@@ -714,7 +779,8 @@ async function bootstrap() {
     }
 
     function syncPlayerParryScale() {
-      const base = mutMgr.hasMutation('overclocked_ring') ? 1.25 : 1.0;
+      const ringLv = mutMgr.getLevel('overclocked_ring');
+      const base = ringLv >= 3 ? 1.45 : (ringLv >= 2 ? 1.35 : (ringLv >= 1 ? 1.25 : 1.0));
       player.state.parryScale = base * (player.state.crownParryMult || 1.0) * overdriveEdgeMult;
     }
 
@@ -737,9 +803,13 @@ async function bootstrap() {
         handleStyleGain('apex_kill');
         addScore(500 * getScoreMultiplier(), true);
         awardReroll(1);
+        spawnShardsBurst(enemy.x, enemy.y, 8, 0xF5B841);
         ui.showBannerToast('+500 APEX · +1 REROLL');
       } else {
         handleStyleGain('kill');
+        const comboBonus = player.state.parryChain >= 3 ? 2 : 0;
+        const baseShards = ((enemy.type === 'RAM' || enemy.type === 'CRUCIBLE') ? 6 : (enemy.type === 'BULWARK' || enemy.type === 'RONIN' ? 4 : 3)) + comboBonus;
+        spawnShardsBurst(enemy.x, enemy.y, baseShards, comboBonus > 0 ? 0xF5B841 : 0x38BDF8);
       }
       if (fromPrimaryBullet && (bullet.state.bouncesSinceParry >= 1 || bullet2.state.bouncesSinceParry >= 1)) {
         handleStyleGain('bank_hit');
@@ -892,6 +962,8 @@ async function bootstrap() {
       ui.closePause();
       ui.closeRecords();
       ui.closePatchNotes();
+      ui.closeAltar();
+      ui.closeBuildModal();
 
       run.roomClearPending = false;
       run.roomClearSafe = false;
@@ -899,6 +971,9 @@ async function bootstrap() {
       roomHasSpawned = false;
       clearAllEnemies();
       mutationFx.clearAll();
+      inkShards.clear();
+      roomDoors.close();
+      blackMarket.close();
       boss.reset();
       fx.reset();
       cutFrameLayer.reset();
@@ -929,9 +1004,102 @@ async function bootstrap() {
       ui.showTitle();
     }
 
+    function buyMarketOffer(offer) {
+      if (!offer || offer.bought || runInkShards < offer.cost) return;
+      runInkShards -= offer.cost;
+      ui.updateShardsHud(runInkShards);
+      blackMarket.markBought(offer.slot);
+      sparks.spawnBurst(offer.x, offer.y, 0, -1, 16, offer.color, Math.PI * 2);
+
+      if (offer.kind === 'heal') {
+        player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
+        lastUiHp = -1;
+        audio.playHeal();
+        ui.showBannerToast('PATCH UP // +1 HP');
+      } else if (offer.kind === 'gilded_guard') {
+        player.state.gildedGuard = (player.state.gildedGuard || 0) + 1;
+        ui.updateGuardHud(player.state.gildedGuard);
+        audio.playShieldClang();
+        ui.showBannerToast('GILDED GUARD ARMED');
+      } else if (offer.kind === 'upgrade' || offer.kind === 'mutation') {
+        grantMutationWithSynergy(offer.mutationId);
+        syncPlayerParryScale();
+        audio.playCardPick();
+      } else if (offer.kind === 'rerolls') {
+        awardReroll(offer.amount || 2);
+        audio.playCardPick();
+        ui.showBannerToast(`+${offer.amount || 2} DRAFT REROLLS`);
+      }
+    }
+
+    function openMarketRoom(roomDef, roomIdx) {
+      const altarBonuses = altarMgr.getActiveBonuses(rng.isDaily());
+      marketRerollsLeft = altarBonuses.vipMarket ? 2 : 1;
+      const partnerIds = getDraftPartnerIds(mutMgr.ownedIds);
+      const offers = rollBlackMarketOffers({
+        allMutations: MUTATIONS,
+        ownedIds: mutMgr.ownedIds,
+        getLevel: (id) => mutMgr.getLevel(id),
+        partnerIds,
+        playerHp: player.state.hp,
+        playerMaxHp: player.state.maxHp,
+        crownId: player.state.crownId,
+        vipMarket: altarBonuses.vipMarket,
+        rngNext: rng.next,
+      });
+      blackMarket.open(offers, marketRerollsLeft);
+      pendingNextRoomIdx = roomIdx + 1;
+      const nextCont = getContinuousRoomNumber() + 1;
+      const nextIsBoss = nextCont === 10 || nextCont === 20;
+      const exitDoors = rollNextDoors({
+        nextContinuousRoom: nextCont,
+        playerHp: player.state.hp,
+        playerMaxHp: player.state.maxHp,
+        activeDecreesCount: activeDecrees.length,
+        isBossNext: nextIsBoss,
+        isMarketNext: false,
+        rngNext: rng.next,
+      });
+      roomDoors.open(exitDoors);
+      player.state.x = 270;
+      player.state.y = 740;
+      music.setTrack('title');
+      showRoomBanner({ room: roomDef.room, title: 'BLACK MARKET', subtitle: 'SPEND INK SHARDS' });
+      gameState = 'MARKET';
+      inputCtrl.setDisabled(dbg.isOpen() || ui.isPauseOpen());
+    }
+
+    function enterDoorChoiceState(nextRoomIdx) {
+      pendingNextRoomIdx = nextRoomIdx;
+      const nextCont = (loopCount - 1) * 10 + (nextRoomIdx + 1);
+      const nextDef = getRoomDef(nextRoomIdx, loopCount);
+      const doors = rollNextDoors({
+        nextContinuousRoom: nextCont,
+        playerHp: player.state.hp,
+        playerMaxHp: player.state.maxHp,
+        activeDecreesCount: activeDecrees.length,
+        isBossNext: !!nextDef?.isBoss,
+        isMarketNext: isBlackMarketRoom(nextCont),
+        rngNext: rng.next,
+      });
+      roomDoors.open(doors);
+      player.reloadForRoom();
+      bullet.recall();
+      bullet2.recall();
+      gameState = 'DOOR_CHOICE';
+      inputCtrl.setDisabled(dbg.isOpen() || ui.isPauseOpen());
+    }
+
     function startRoom(roomIdx, skipBossIntro = false) {
+      const leftoverShards = inkShards.getCount();
+      if (leftoverShards > 0) {
+        addInkShards(leftoverShards);
+      }
       clearAllEnemies();
       mutationFx.clearAll();
+      inkShards.clear();
+      roomDoors.close();
+      blackMarket.close();
       boss.reset();
       fx.reset();
       cutFrameLayer.reset();
@@ -944,12 +1112,32 @@ async function bootstrap() {
       run.roomClearSafe = false;
       run.roomClearTimer = 0;
       roomHasSpawned = false;
+      const contRoom = getContinuousRoomNumber();
       const roomDef = getRoomDef(currentRoomIndex, loopCount);
+
+      if (currentDoorType === 'shrine') {
+        if (player.state.crownId !== 'glass' && player.state.hp < player.state.maxHp) {
+          player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
+          lastUiHp = -1;
+          audio.playHeal();
+          ui.showBannerToast('SHRINE // +1 HP RESTORED');
+        } else if (activeDecrees.length > 0) {
+          const stripped = activeDecrees.pop();
+          ui.updateCrownDecreeHud(activeCrownId, activeDecrees, rng.isDaily());
+          ui.showBannerToast(`SHRINE // ${String(stripped).toUpperCase()} PURIFIED`);
+        } else {
+          player.state.gildedGuard = Math.max(player.state.gildedGuard || 0, 1);
+          ui.updateGuardHud(player.state.gildedGuard);
+          ui.showBannerToast('SHRINE // GILDED GUARD');
+        }
+      }
+
+      const vaultExtra = currentDoorType === 'vault' ? 1 : 0;
       roomApexPending = (roomDef.apexGuaranteed || 0) +
         ((roomIdx >= 5 && roomIdx <= 8 && !roomDef.apexGuaranteed) ? (loopCount >= 2 ? 2 : 1) : 0) +
-        greedMods.extraApex;
+        greedMods.extraApex + vaultExtra;
       greedMods.extraApex = 0;
-      roomExtraEnemies = greedMods.extraEnemies;
+      roomExtraEnemies = greedMods.extraEnemies + vaultExtra;
       greedMods.extraEnemies = 0;
       roomSpeedBoost = greedMods.speedBoostRooms > 0;
       if (greedMods.speedBoostRooms > 0) greedMods.speedBoostRooms -= 1;
@@ -963,12 +1151,23 @@ async function bootstrap() {
       player.reloadForRoom();
       audio.setYankActive(false);
 
-      arena.setLayout(roomDef.layout);
-      arena.setProps(roomDef.gates || [], roomDef.pillars || [], roomDef.kegs || [], roomDef.prisms || [], roomDef.slits || []);
+      arena.setLayout(isBlackMarketRoom(contRoom) ? 'open' : roomDef.layout);
+      arena.setProps(
+        isBlackMarketRoom(contRoom) ? [] : (roomDef.gates || []),
+        isBlackMarketRoom(contRoom) ? [] : (roomDef.pillars || []),
+        isBlackMarketRoom(contRoom) ? [] : (roomDef.kegs || []),
+        isBlackMarketRoom(contRoom) ? [] : (roomDef.prisms || []),
+        isBlackMarketRoom(contRoom) ? [] : (roomDef.slits || [])
+      );
       arena.setRoomRoman(roomDef.roman || ROMAN_NUMERALS[currentRoomIndex] || '');
       ui.updatePacingHud(roomDef.room, loopCount);
       syncPlayerParryScale();
       hookBus.emit('onRoomStart', buildHookCtx({ roomNum: roomDef.room }));
+
+      if (isBlackMarketRoom(contRoom) && !roomDef.isBoss && !skipBossIntro) {
+        openMarketRoom(roomDef, roomIdx);
+        return;
+      }
 
       if (roomDef.isBoss) {
         music.setTrack('boss');
@@ -1019,7 +1218,8 @@ async function bootstrap() {
       const maxCards = Math.max(1, baseCards - (greedMods.draftPenalty || 0));
       greedMods.draftPenalty = 0;
       const partnerIds = getDraftPartnerIds(mutMgr.ownedIds);
-      const cards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, [], loopCount, partnerIds);
+      const draftOpts = currentDoorType === 'vault' ? { guaranteeVaultReward: true } : {};
+      const cards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, [], loopCount, partnerIds, draftOpts);
       ui.openDraft(
         roomNum,
         cards,
@@ -1057,7 +1257,7 @@ async function bootstrap() {
             if (rerolls <= 0) return null;
             rerolls -= 1;
             audio.playCardPick();
-            const nextCards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, excludeIds, loopCount, partnerIds);
+            const nextCards = mutMgr.rollDraftCards(roomNum, rng.next, maxCards, excludeIds, loopCount, partnerIds, draftOpts);
             return { cards: nextCards, rerolls };
           },
         }
@@ -1157,6 +1357,7 @@ async function bootstrap() {
     }
 
     function onRoomCleared(roomNum) {
+      inkShards.magnetAll();
       if (!tookDamageThisRoom) {
         const bonus = 500 * loopCount;
         addScore(bonus, true);
@@ -1167,19 +1368,17 @@ async function bootstrap() {
       grantUnlocksWithToast({ roomCleared: roomNum });
 
       hookBus.emit('onRoomClear', buildHookCtx({ roomNum }));
-      if (getDraftRoomsForLoop(loopCount).includes(roomNum)) {
+      const shouldDraft = currentDoorType === 'vault' || currentDoorType === 'mutation' || getDraftRoomsForLoop(loopCount).includes(roomNum);
+      if (roomNum < ROOMS.length && shouldDraft && (getDraftRoomsForLoop(loopCount).includes(roomNum) || currentDoorType === 'vault')) {
         openMutationDraft(roomNum, () => {
-          gameState = 'TRANSITION';
-          roomTransLayer.play(() => startRoom(roomNum));
+          enterDoorChoiceState(roomNum);
         });
-      } else if (getGreedRoomsForLoop(loopCount).includes(roomNum)) {
+      } else if (roomNum < ROOMS.length && getGreedRoomsForLoop(loopCount).includes(roomNum)) {
         openGreedFlow(roomNum, () => {
-          gameState = 'TRANSITION';
-          roomTransLayer.play(() => startRoom(roomNum));
+          enterDoorChoiceState(roomNum);
         });
       } else if (roomNum < ROOMS.length) {
-        gameState = 'TRANSITION';
-        roomTransLayer.play(() => startRoom(roomNum));
+        enterDoorChoiceState(roomNum);
       }
     }
 
@@ -1205,8 +1404,11 @@ async function bootstrap() {
       ui.closePause();
       ui.closeRecords();
       ui.closePatchNotes();
+      ui.closeAltar();
+      ui.closeBuildModal();
       ui.closeDecrees();
 
+      const altarBonuses = altarMgr.getActiveBonuses(isDaily);
       run.roomClearPending = false;
       run.roomClearSafe = false;
       run.roomClearTimer = 0;
@@ -1215,6 +1417,9 @@ async function bootstrap() {
       greedMods = { extraEnemies: 0, speedBoostRooms: 0, extraApex: 0, tierStartRooms: 0, tierStartLevel: 1, draftPenalty: 0 };
       clearAllEnemies();
       mutationFx.clearAll();
+      inkShards.clear();
+      roomDoors.close();
+      blackMarket.close();
       boss.reset();
       fx.reset();
       cutFrameLayer.reset();
@@ -1227,23 +1432,37 @@ async function bootstrap() {
       bullet2.recall();
       bullet2.resetRoomModifiers();
       player.resetRun(crownDef, activeDecrees);
+      if (altarBonuses.extraMaxHp > 0 && activeCrownId !== 'glass') {
+        player.state.maxHp += altarBonuses.extraMaxHp;
+        player.state.hp = player.state.maxHp;
+      }
       audio.setYankActive(false);
 
       mutMgr.clearAll();
       hookBus.emit('onReset', buildHookCtx());
+      if (altarBonuses.headStartMutations > 0 && MUTATIONS.length > 0) {
+        const freeMut = MUTATIONS[Math.floor(rng.next() * MUTATIONS.length)];
+        grantMutationWithSynergy(freeMut.id);
+        ui.showBannerToast(`HEAD START // ${freeMut.name}`);
+      }
       overdriveEdgeMult = 1.0;
       syncPlayerParryScale();
 
       loopCount = 1;
       score = 0;
-      rerolls = 0;
+      runInkShards = 0;
+      currentDoorType = 'mutation';
+      bossesClearedThisRun = 0;
+      rerolls = 2 + altarBonuses.extraRerolls;
       runElapsedSec = 0;
       totalKills = 0;
       slowmoBudget = SLOWMO_CONFIG.maxBudget;
       lastUiHp = -1;
       ui.updateStyleHud(resetStyleRank());
       ui.updateScoreHud(0, getScoreMultiplier(), false);
-      ui.updateRerollsHud(0);
+      ui.updateRerollsHud(rerolls);
+      ui.updateShardsHud(0);
+      ui.updateGuardHud(0);
       music.setMuffled(false);
       music.setOverdrive(false);
 
@@ -1256,6 +1475,10 @@ async function bootstrap() {
     function enterOverdriveLoop() {
       victoryOverlay?.classList.add('hidden');
       loopCount += 1;
+      const altarBonuses = altarMgr.getActiveBonuses(rng.isDaily());
+      rerolls = Math.max(rerolls, 2 + altarBonuses.extraRerolls);
+      ui.updateRerollsHud(rerolls);
+      currentDoorType = 'mutation';
       player.state.hp = Math.min(player.state.maxHp, player.state.hp + 1);
       lastUiHp = -1;
       startRoom(0);
@@ -1283,6 +1506,16 @@ async function bootstrap() {
 
     function applyPlayerDamage(fatalCause = null) {
       if (run.roomClearSafe || gameState !== 'COMBAT') return;
+      if ((player.state.gildedGuard || 0) > 0 && player.state.invulnTimer <= 0 && !player.state.godMode && player.state.dashTimer <= 0) {
+        player.state.gildedGuard -= 1;
+        player.state.invulnTimer = 0.85;
+        ui.updateGuardHud(player.state.gildedGuard);
+        sparks.spawnBurst(player.state.x, player.state.y, 0, -1, 20, COLORS.coreAccent, Math.PI * 2);
+        audio.playShieldClang();
+        fx.triggerWallBounce(0, 1);
+        ui.showBannerToast('GILDED GUARD ABSORBED');
+        return;
+      }
       if (!player.takeDamage()) return;
       ui.updateStyleHud(penalizeStyle());
       tookDamageThisRoom = true;
@@ -1314,7 +1547,16 @@ async function bootstrap() {
         if (goRoom) goRoom.textContent = loopCount > 1 ? `L${loopCount} · R0${currentRoomIndex + 1}` : String(contRoom).padStart(2, '0');
         if (goKills) goKills.textContent = String(totalKills).padStart(2, '0');
         if (goChain) goChain.textContent = `x${player.state.bestParryChain}`;
-        ui.setPeakStyle(getStyleSnapshot().peakRank);
+        const peakRank = getStyleSnapshot().peakRank;
+        ui.setPeakStyle(peakRank);
+        const earned = computeCrownShardReward({
+          roomsCleared: Math.max(0, contRoom - 1),
+          peakRank,
+          bossClearsThisRun: bossesClearedThisRun,
+          isVictory: false,
+        });
+        const totalCS = altarMgr.addCrownShards(earned);
+        ui.setCrownShardsEarned(earned, totalCS);
 
         const cause = fatalCause || { label: 'VESSEL SHATTERED', x: player.state.x, y: player.state.y };
         recordsMgr.recordDossierDeath(cause.label);
@@ -1352,6 +1594,8 @@ async function bootstrap() {
 
     function triggerBossFinisherFlow(bx, by) {
       engageRoomClearSafe();
+      inkShards.magnetAll();
+      bossesClearedThisRun += 1;
       totalKills += 1;
       addScore(3000 * loopCount, true);
       bullet.recall();
@@ -1384,7 +1628,16 @@ async function bootstrap() {
       if (vicTime) vicTime.textContent = `${runElapsedSec.toFixed(1)}s`;
       if (vicKills) vicKills.textContent = String(totalKills).padStart(2, '0');
       if (vicChain) vicChain.textContent = `x${player.state.bestParryChain}`;
-      ui.setPeakStyle(getStyleSnapshot().peakRank);
+      const peakRank = getStyleSnapshot().peakRank;
+      ui.setPeakStyle(peakRank);
+      const earned = computeCrownShardReward({
+        roomsCleared: contRoom,
+        peakRank,
+        bossClearsThisRun: bossesClearedThisRun,
+        isVictory: true,
+      });
+      const totalCS = altarMgr.addCrownShards(earned);
+      ui.setCrownShardsEarned(earned, totalCS);
     }
 
     const bossCallbacks = {
@@ -1499,7 +1752,11 @@ async function bootstrap() {
         lastUiChain = chain;
         const chainText = `x${chain}`;
         if (desktopParryChain) desktopParryChain.textContent = chainText;
-        if (mobileParryChain) mobileParryChain.textContent = chainText;
+        if (mobileParryChain) {
+          mobileParryChain.textContent = chainText;
+          mobileParryChain.classList.toggle('hidden', chain <= 0);
+          mobileParryChain.classList.toggle('combo-hot', chain >= 3);
+        }
         ui.updateScoreHud(score, getScoreMultiplier(), false);
       }
 
@@ -1529,7 +1786,7 @@ async function bootstrap() {
       const mutSig = activeSynergies.map((s) => s.id).join(',') + '||' + owned.map((m) => `${m.id}:${mutMgr.getStatusBadge(m.id, bullet.state)}`).join('|');
       if (mutSig !== lastMutSignature) {
         lastMutSignature = mutSig;
-        ui.syncActiveMutations(owned, (id) => mutMgr.getStatusBadge(id, bullet.state), activeSynergies);
+        ui.syncActiveMutations(owned, (id) => mutMgr.getStatusBadge(id, bullet.state), activeSynergies, (id) => mutMgr.getLevel(id));
       }
 
       ui.updateBossHud(boss.state);
@@ -1571,9 +1828,9 @@ async function bootstrap() {
       print('Cleared all enemies.', 'ok');
     });
 
-    dbg.registerCommand('spawn', 'spawn <dart|aegis|lance|vex|ronin|ram> [n]', 'Spawn enemy', (args, { print }) => {
+    dbg.registerCommand('spawn', 'spawn <dart|aegis|lance|vex|ronin|ram|rift_blade|prism_mage|slit_sniper|bulwark|crucible> [n]', 'Spawn enemy', (args, { print }) => {
       const type = (args[0] || '').toUpperCase();
-      if (!ENEMY_TYPES[type]) return print('Types: dart, aegis, lance, vex, ronin, ram', 'err');
+      if (!ENEMY_TYPES[type]) return print('Types: dart, aegis, lance, vex, ronin, ram, rift_blade, prism_mage, slit_sniper, bulwark, crucible', 'err');
       const count = Math.max(1, Math.min(10, parseInt(args[1] || '1', 10) || 1));
       const layoutKey = getRoomDef(currentRoomIndex, loopCount).layout;
       for (let i = 0; i < count; i++) {
@@ -2019,6 +2276,33 @@ async function bootstrap() {
       print(`Jumped to Act II R${r} // ${def.title} (${def.roman || r})`, 'ok');
     });
 
+    dbg.registerCommand('shards', 'shards <n>', 'Add/set run Ink Shards for Black Market', (args, { print }) => {
+      const val = parseInt(args[0], 10);
+      if (!Number.isFinite(val) || val < 0) return print('Usage: shards <n>', 'err');
+      runInkShards = val;
+      ui.updateShardsHud(runInkShards);
+      print(`Ink Shards set to ${runInkShards}`, 'ok');
+    });
+
+    dbg.registerCommand('crownshards', 'crownshards <n>', 'Set permanent Crown Shards for The Ink Altar', (args, { print }) => {
+      const val = parseInt(args[0], 10);
+      if (!Number.isFinite(val) || val < 0) return print('Usage: crownshards <n>', 'err');
+      const total = altarMgr.setDebugShards(val);
+      ui.syncAltarHud();
+      print(`Crown Shards set to ${total}`, 'ok');
+    });
+
+    dbg.registerCommand('market', 'market', 'Jump straight into the Black Market', ({}, { print }) => {
+      openMarketRoom(getRoomDef(3, 1), 3);
+      print('Opened Black Market room.', 'ok');
+    });
+
+    dbg.registerCommand('door', 'door', 'Open the 2-Door branching exit immediately', ({}, { print }) => {
+      clearAllEnemies();
+      enterDoorChoiceState(Math.min(ROOMS.length - 1, currentRoomIndex + 1));
+      print('Opened top-wall branching doors.', 'ok');
+    });
+
     // Boot directly into Live Brutalist Title Screen
     enterTitleState();
 
@@ -2029,8 +2313,8 @@ async function bootstrap() {
       const allSegments = arena.getActiveSegments();
       const roomDef = getRoomDef(currentRoomIndex, loopCount);
 
-      // Pause cleanly during Debug Console, Options/Pause, or Draft
-      if (dbg.isOpen() || ui.isPauseOpen() || gameState === 'DRAFT') {
+      // Pause cleanly during Debug Console, Options/Pause, Build Guide, or Draft
+      if (dbg.isOpen() || ui.isPauseOpen() || ui.isBuildOpen() || gameState === 'DRAFT') {
         dbg.renderHitboxes(player.state, bullet.state, enemies, allSegments, mutationFx, player.state.parryScale, boss.state);
         applyCameraTransform(0, 0);
         syncHud(null, 0);
@@ -2076,6 +2360,99 @@ async function bootstrap() {
         rawDt,
         player.state.dashTimer > 0
       );
+
+      const activeCtrls = getActiveBulletCtrls();
+      const activeStates = activeCtrls.map((c) => c.state);
+
+      if (gameState === 'DOOR_CHOICE' || gameState === 'MARKET') {
+        elapsed += rawDt;
+        const canDashDoor = gameState === 'DOOR_CHOICE' || gameState === 'MARKET';
+        if (canDashDoor && input.dashPressed && player.state.alive) {
+          const dAngle = input.dashAngle !== null
+            ? input.dashAngle
+            : (Math.hypot(input.moveX, input.moveY) > 0.15 ? Math.atan2(input.moveY, input.moveX) : player.state.moveAngle);
+          if (player.startPhaseDash(dAngle, mutMgr.hasMutation('ricochet_blade'))) {
+            audio.playDash();
+          }
+        }
+        if (gameState === 'MARKET' && input.fireReleased && player.state.isLoaded && player.state.alive) {
+          const origin = getSafeMuzzleOrigin();
+          bullet.fire(origin.x, origin.y, player.state.aimAngle);
+          player.triggerFireRecoil();
+          audio.playFire();
+        }
+        player.update(input, activeStates, allSegments, rawDt, elapsed, false);
+        inkShards.update(rawDt, player.state.x, player.state.y, elapsed, (val) => addInkShards(val));
+
+        if (gameState === 'MARKET') {
+          if (bullet.state.active) {
+            stepBulletPhysics(bullet.state, rawDt, allSegments, null, {
+              onWallBounce: (wx, wy, seg) => {
+                arena.triggerWallFlash(wx, wy, seg, COLORS.wallEdge);
+                sparks.spawnBurst(wx, wy, seg.nx, seg.ny, 6, COLORS.wallEdge);
+                if ((bullet.state.bounces || 0) >= 2) {
+                  bullet.recall();
+                  player.reloadForRoom();
+                } else {
+                  bullet.state.bounces = (bullet.state.bounces || 0) + 1;
+                }
+              },
+            });
+            if (blackMarket.checkBellHit(bullet.state.x, bullet.state.y, bullet.state.radius)) {
+              marketRerollsLeft -= 1;
+              bullet.recall();
+              player.reloadForRoom();
+              const altarBonuses = altarMgr.getActiveBonuses(rng.isDaily());
+              const nextOffers = rollBlackMarketOffers({
+                allMutations: MUTATIONS,
+                ownedIds: mutMgr.ownedIds,
+                getLevel: (id) => mutMgr.getLevel(id),
+                partnerIds: getDraftPartnerIds(mutMgr.ownedIds),
+                playerHp: player.state.hp,
+                playerMaxHp: player.state.maxHp,
+                crownId: player.state.crownId,
+                vipMarket: altarBonuses.vipMarket,
+                rngNext: rng.next,
+              });
+              blackMarket.setOffers(nextOffers, marketRerollsLeft);
+              audio.playShieldClang();
+              sparks.spawnBurst(270, 265, 0, -1, 18, COLORS.coreAccent, Math.PI * 2);
+              ui.showBannerToast('STOCK REROLLED');
+            }
+            bullet.updateVisuals(rawDt, elapsed);
+          }
+          blackMarket.update(rawDt, elapsed, player.state.x, player.state.y, runInkShards, (offer) => buyMarketOffer(offer));
+        }
+
+        const enteredDoor = roomDoors.update(rawDt, elapsed, player.state.x, player.state.y);
+        if (enteredDoor) {
+          currentDoorType = enteredDoor.id;
+          roomDoors.close();
+          blackMarket.close();
+          audio.playParry(2, 1);
+          sparks.spawnBurst(enteredDoor.x, enteredDoor.y + 18, 0, 1, 18, enteredDoor.color, Math.PI * 2);
+          gameState = 'TRANSITION';
+          roomTransLayer.play(() => startRoom(pendingNextRoomIdx));
+        }
+
+        const showLaserM = gameState === 'MARKET' && player.state.alive && player.state.isLoaded && input.isAiming;
+        if (showLaserM) {
+          const origin = getSafeMuzzleOrigin();
+          aimLaser.update(true, castAimRay(origin.x, origin.y, player.state.aimAngle, BULLET_CONFIG.radius, allSegments), elapsed);
+        } else {
+          aimLaser.update(false, null, elapsed);
+        }
+
+        fx.update(rawDt);
+        arena.updateWallFlashes(rawDt);
+        sparks.update(rawDt);
+        dustPool.update(rawDt);
+        cutFrameLayer.update(realDt);
+        roomTransLayer.update(realDt);
+        applyCameraTransform(0, 0);
+        syncHud(null, 0);
+        return;
+      }
 
       if (gameState === 'GAME_OVER' || gameState === 'VICTORY') {
         if (stateTimer > 0) {
@@ -2147,9 +2524,6 @@ async function bootstrap() {
         syncHud(null, 0);
         return;
       }
-
-      const activeCtrls = getActiveBulletCtrls();
-      const activeStates = activeCtrls.map((c) => c.state);
 
       let dangerWarning = false;
       let anyBulletActive = false;
@@ -2370,7 +2744,8 @@ async function bootstrap() {
 
         for (const bCtrl of activeCtrls) {
           const b = bCtrl.state;
-          bCtrl.setBloodlustMult(bloodlustMult);
+          const comboSpeedMult = 1 + Math.min(8, player.state.parryChain) * 0.06;
+          bCtrl.setBloodlustMult(bloodlustMult * comboSpeedMult);
 
           if (boss.state.active && boss.state.alive && mutMgr.hasMutation('static_arc') && b.active && b.tier >= 2) {
             if (Math.hypot(boss.state.x - b.x, boss.state.y - b.y) <= 72 + boss.state.radius) {
@@ -2407,6 +2782,16 @@ async function bootstrap() {
 
             const isManualDashParry = player.state.dashParryWindow > 0;
             player.onParrySuccess(redirectAngle);
+            if (player.state.parryChain === 3) {
+              ui.showBannerToast('COMBO x3 // SHIELD BREAK');
+            } else if (player.state.parryChain === 5) {
+              ui.showBannerToast('COMBO x5 // +3 SHARDS');
+              spawnShardsBurst(player.state.x, player.state.y, 3, 0xF5B841);
+            } else if (player.state.parryChain === 8) {
+              ui.showBannerToast('COMBO x8 // MAX SURGE');
+            } else if (player.state.parryChain >= 2) {
+              spawnShardsBurst(player.state.x, player.state.y, 1, 0xF5B841);
+            }
             if (isManualDashParry) {
               player.resetDashCooldown();
               player.state.dashParryWindow = 0;
@@ -2446,6 +2831,7 @@ async function bootstrap() {
             allSegments,
             enemies,
             {
+              comboShieldBreak: player.state.parryChain >= 3,
               gates: arena.getActiveGates(),
               slits: arena.getActiveSlits(),
               kegs: arena.getActiveKegs(),
@@ -2609,6 +2995,11 @@ async function bootstrap() {
             isYanking,
             gravityTarget: activeStates.find((b) => b.active) || player.state,
             kegs: arena.getActiveKegs(),
+            prisms: arena.getActivePrisms(),
+            onPrismSplitOrb: (prism) => {
+              sparks.spawnBurst(prism.cx, prism.cy, 0, -1, 12, 0x38BDF8, Math.PI * 2);
+              audio.playPrismSplit();
+            },
             onKegDetonate: (keg) => detonateKeg(keg),
             onSecondaryKill: (enemy, isShieldShatter) => killEnemy(enemy, isShieldShatter),
             onBossPassiveChip: (sourceKey, amt) => boss.applyPassiveChip(sourceKey, bossCallbacks, amt),
@@ -2649,14 +3040,33 @@ async function bootstrap() {
             continue;
           }
           updateEnemyAI(e, enemies, player.state, bullet.state, allSegments, enemyDt, elapsed, {
+            slits: arena.getActiveSlits(),
+            onRiftBladeBlink: (entry, dest) => {
+              sparks.spawnBurst(entry.x, entry.y, entry.nx, entry.ny, 10, 0x38BDF8, Math.PI * 2);
+              sparks.spawnBurst(dest.x, dest.y, dest.nx, dest.ny, 10, COLORS.coreAccent, Math.PI * 2);
+              audio.playBlinkSwap();
+            },
+            onMageFire: (mage, ang) => {
+              mutationFx.spawnMageOrb(mage.x, mage.y, ang, 260, true);
+              audio.playFire();
+            },
+            onCruciblePulse: (cruc) => {
+              sparks.spawnBurst(cruc.pulseX, cruc.pulseY, 0, -1, 18, COLORS.tier3, Math.PI * 2);
+              audio.playKegBlast();
+            },
             onLanceCharge: () => audio.playLanceCharge(),
             onLanceFire: () => {
               audio.playLanceFire();
               arena.stampBeamScar(e.x, e.y, e.beamEndX, e.beamEndY, app.renderer);
+              if (e.exitBeam) {
+                arena.stampBeamScar(e.exitBeam.x1, e.exitBeam.y1, e.exitBeam.x2, e.exitBeam.y2, app.renderer);
+              }
               for (const k of arena.getActiveKegs()) {
                 if (k.detonated) continue;
                 const kr = (k.r || 16) + 6;
                 if (pointToSegmentDistSq(k.cx, k.cy, e.x, e.y, e.beamEndX, e.beamEndY) <= kr * kr) {
+                  detonateKeg(k);
+                } else if (e.exitBeam && pointToSegmentDistSq(k.cx, k.cy, e.exitBeam.x1, e.exitBeam.y1, e.exitBeam.x2, e.exitBeam.y2) <= kr * kr) {
                   detonateKeg(k);
                 }
               }
@@ -2740,6 +3150,14 @@ async function bootstrap() {
             applyPlayerDamage({ label: e.isApex ? 'APEX LANCE' : 'LANCE RAIL', x: player.state.x, y: player.state.y });
           }
 
+          if (!run.roomClearSafe && checkSlitSniperBeamHit(e, player.state)) {
+            applyPlayerDamage({ label: 'SLIT-SNIPER RAIL', x: player.state.x, y: player.state.y });
+          }
+
+          if (!run.roomClearSafe && checkCruciblePulseHit(e, player.state)) {
+            applyPlayerDamage({ label: 'CRUCIBLE PULSE', x: e.pulseX, y: e.pulseY });
+          }
+
           if (!run.roomClearSafe && checkPlayerEnemyContact(player.state, e)) {
             const pdx = e.x - player.state.x;
             const pdy = e.y - player.state.y;
@@ -2752,6 +3170,18 @@ async function bootstrap() {
         }
 
         if (!run.roomClearSafe) {
+          if (mutationFx.mageOrbs && player.state.dashTimer <= 0 && player.state.parryActiveTimer <= 0) {
+            for (let i = mutationFx.mageOrbs.length - 1; i >= 0; i--) {
+              const o = mutationFx.mageOrbs[i];
+              const hitR = player.state.radius + o.radius;
+              const odx = o.x - player.state.x;
+              const ody = o.y - player.state.y;
+              if (odx * odx + ody * ody <= hitR * hitR) {
+                mutationFx.mageOrbs.splice(i, 1);
+                applyPlayerDamage({ label: 'PRISM-MAGE ORB', x: o.x, y: o.y });
+              }
+            }
+          }
           for (const bCtrl of activeCtrls) {
             const b = bCtrl.state;
             if (checkHostileBulletHit(b, player.state)) {
@@ -2795,6 +3225,7 @@ async function bootstrap() {
           bCtrl.updateVisuals(simDt, elapsed);
         }
         mutationFx.render(simDt, elapsed);
+        inkShards.update(simDt, player.state.x, player.state.y, elapsed, (val) => addInkShards(val));
         arena.renderProps(simDt, elapsed);
         arena.updateWallFlashes(simDt);
         arena.updateWallRecoil(realDt);
@@ -2820,6 +3251,7 @@ async function bootstrap() {
           } else if (!hasNextWave && alive === 0) {
             run.roomClearPending = true;
             engageRoomClearSafe();
+            inkShards.magnetAll();
             run.roomClearTimer = 0.55;
             audio.playWaveClear();
             cutFrameLayer.trigger(player.state.x, player.state.y, player.state.moveAngle || 0, 'slash', 0.065);

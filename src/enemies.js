@@ -59,6 +59,45 @@ export const ENEMY_TYPES = {
     maxHp: 4,
     shatterColors: [COLORS.coreAccent, COLORS.tier3, COLORS.enemyDark],
   },
+  RIFT_BLADE: {
+    type: 'RIFT_BLADE',
+    radius: 15,
+    mass: 1.2,
+    speed: 138,
+    shatterColors: [0x38BDF8, COLORS.playerArmor, COLORS.enemyDark],
+  },
+  PRISM_MAGE: {
+    type: 'PRISM_MAGE',
+    radius: 17,
+    mass: 1.6,
+    speed: 68,
+    shatterColors: [0x38BDF8, COLORS.coreAccent, COLORS.enemySlate],
+  },
+  SLIT_SNIPER: {
+    type: 'SLIT_SNIPER',
+    radius: 16,
+    mass: 1.5,
+    speed: 60,
+    shatterColors: [COLORS.tier3, 0x38BDF8, COLORS.enemyDark],
+  },
+  BULWARK: {
+    type: 'BULWARK',
+    radius: 22,
+    mass: 4.5,
+    speed: 66,
+    maxHp: 2,
+    shieldHalfArc: (95 * Math.PI) / 180,
+    shatterColors: [COLORS.coreAccent, COLORS.enemySteel, COLORS.enemyDark],
+  },
+  CRUCIBLE: {
+    type: 'CRUCIBLE',
+    radius: 23,
+    mass: 5.5,
+    speed: 44,
+    maxHp: 3,
+    pulseRadius: 96,
+    shatterColors: [COLORS.bronzeShield, COLORS.tier3, COLORS.enemyDark],
+  },
 };
 
 let nextEnemyUid = 1;
@@ -183,6 +222,36 @@ export function createEnemyInstance(type, x, y, rig, loopCount = 1, activeDecree
     base.beamEndX = x;
     base.beamEndY = y;
     base.beamActive = false;
+  } else if (type === 'RIFT_BLADE') {
+    base.aiState = 'pace';
+    base.aiTimer = 1.25;
+    base.lungeAngle = Math.PI * 0.5;
+    base.warpCooldown = 0;
+  } else if (type === 'PRISM_MAGE') {
+    base.aiState = 'orbit';
+    base.aiTimer = 1.6;
+    base.strafeSign = uid % 2 === 0 ? 1 : -1;
+  } else if (type === 'SLIT_SNIPER') {
+    base.aiState = 'cooldown';
+    base.aiTimer = 0.7;
+    base.aimAngle = Math.PI * 0.5;
+    base.beamActive = false;
+    base.beamEndX = x;
+    base.beamEndY = y;
+    base.exitBeam = null;
+  } else if (type === 'BULWARK') {
+    base.hp = ENEMY_TYPES.BULWARK.maxHp;
+    base.maxHp = ENEMY_TYPES.BULWARK.maxHp;
+    base.shieldRecoil = 0;
+  } else if (type === 'CRUCIBLE') {
+    base.hp = ENEMY_TYPES.CRUCIBLE.maxHp;
+    base.maxHp = ENEMY_TYPES.CRUCIBLE.maxHp;
+    base.aiState = 'drift';
+    base.aiTimer = 1.8;
+    base.coreExposed = false;
+    base.pulseX = x;
+    base.pulseY = y;
+    base.pulseRadius = ENEMY_TYPES.CRUCIBLE.pulseRadius;
   }
 
   return base;
@@ -473,6 +542,175 @@ export function updateEnemyAI(enemy, allEnemies, player, bullet, allSegments, dt
       if (enemy.aiTimer <= 0) {
         enemy.aiState = 'pace';
         enemy.aiTimer = 1.05;
+      }
+    }
+  } else if (enemy.type === 'RIFT_BLADE') {
+    const spec = ENEMY_TYPES.RIFT_BLADE;
+    enemy.aiTimer -= dt;
+    if (enemy.warpCooldown > 0) enemy.warpCooldown = Math.max(0, enemy.warpCooldown - dt);
+    const slits = callbacks?.slits || [];
+    if (enemy.aiState === 'pace') {
+      const diff = shortestAngleDiff(enemy.facing, angleToPlayer);
+      enemy.facing += Math.sign(diff) * Math.min(Math.abs(diff), 7.5 * dt);
+      enemy.vx = (dxToPlayer / distToPlayer) * spec.speed * 0.72 * sm;
+      enemy.vy = (dyToPlayer / distToPlayer) * spec.speed * 0.72 * sm;
+      if (enemy.aiTimer <= 0) {
+        if (slits.length >= 2 && enemy.warpCooldown <= 0) {
+          const entry = slits.reduce((a, b) => (Math.hypot(a.x - enemy.x, a.y - enemy.y) < Math.hypot(b.x - enemy.x, b.y - enemy.y) ? a : b));
+          const dest = slits.find((s) => s.id === entry.pairId);
+          if (dest) {
+            enemy.x = dest.x + dest.nx * (enemy.radius + 22);
+            enemy.y = Math.max(ARENA_BOUNDS.minY + 40, Math.min(ARENA_BOUNDS.maxY - 40, dest.y + (Math.random() - 0.5) * 40));
+            enemy.warpCooldown = 2.6;
+            callbacks?.onRiftBladeBlink?.(entry, dest, enemy);
+          }
+        }
+        enemy.aiState = 'windup';
+        enemy.aiTimer = 0.38;
+        enemy.lungeAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+        enemy.facing = enemy.lungeAngle;
+      }
+    } else if (enemy.aiState === 'windup') {
+      enemy.vx *= Math.exp(-10 * dt);
+      enemy.vy *= Math.exp(-10 * dt);
+      enemy.lungeAngle = angleToPlayer;
+      enemy.facing = angleToPlayer;
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'lunge';
+        enemy.aiTimer = 0.30;
+      }
+    } else if (enemy.aiState === 'lunge') {
+      enemy.vx = Math.cos(enemy.lungeAngle) * 420 * sm;
+      enemy.vy = Math.sin(enemy.lungeAngle) * 420 * sm;
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'pace';
+        enemy.aiTimer = 1.2;
+      }
+    }
+  } else if (enemy.type === 'PRISM_MAGE') {
+    const spec = ENEMY_TYPES.PRISM_MAGE;
+    enemy.aiTimer -= dt;
+    enemy.facing = angleToPlayer;
+    if (distToPlayer < 165) {
+      enemy.vx = (-dxToPlayer / distToPlayer) * spec.speed * sm;
+      enemy.vy = (-dyToPlayer / distToPlayer) * spec.speed * sm;
+    } else if (distToPlayer > 280) {
+      enemy.vx = (dxToPlayer / distToPlayer) * spec.speed * sm;
+      enemy.vy = (dyToPlayer / distToPlayer) * spec.speed * sm;
+    } else {
+      enemy.vx = (-dyToPlayer / distToPlayer) * spec.speed * 0.85 * enemy.strafeSign * sm;
+      enemy.vy = (dxToPlayer / distToPlayer) * spec.speed * 0.85 * enemy.strafeSign * sm;
+    }
+    if (enemy.aiTimer <= 0) {
+      enemy.aiTimer = 2.15;
+      callbacks?.onMageFire?.(enemy, angleToPlayer);
+    }
+  } else if (enemy.type === 'SLIT_SNIPER') {
+    const spec = ENEMY_TYPES.SLIT_SNIPER;
+    enemy.beamActive = false;
+    enemy.aiTimer -= dt;
+    enemy.vx *= Math.exp(-6 * dt);
+    enemy.vy *= Math.exp(-6 * dt);
+    const slits = callbacks?.slits || [];
+
+    function updateSniperSlitBeam() {
+      const targetSlit = slits.length >= 2
+        ? slits.reduce((a, b) => (Math.hypot(a.x - enemy.x, a.y - enemy.y) < Math.hypot(b.x - enemy.x, b.y - enemy.y) ? a : b))
+        : null;
+      if (targetSlit) {
+        const dest = slits.find((s) => s.id === targetSlit.pairId);
+        if (dest) {
+          enemy.aimAngle = Math.atan2(targetSlit.y - enemy.y, targetSlit.x - enemy.x);
+          enemy.facing = enemy.aimAngle;
+          enemy.beamEndX = targetSlit.x;
+          enemy.beamEndY = targetSlit.y;
+          const outAng = Math.atan2(player.y - dest.y, player.x - dest.x);
+          const outHit = castSegmentRay(dest.x + dest.nx * 10, dest.y, outAng, allSegments);
+          enemy.exitBeam = { x1: dest.x, y1: dest.y, x2: outHit.x, y2: outHit.y };
+          return;
+        }
+      }
+      enemy.exitBeam = null;
+      const hit = castSegmentRay(enemy.x, enemy.y, enemy.aimAngle, allSegments);
+      enemy.beamEndX = hit.x;
+      enemy.beamEndY = hit.y;
+    }
+
+    if (enemy.aiState === 'cooldown') {
+      enemy.exitBeam = null;
+      enemy.facing = angleToPlayer;
+      enemy.aimAngle = angleToPlayer;
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'warn';
+        enemy.aiTimer = 0.95;
+        updateSniperSlitBeam();
+        callbacks?.onLanceCharge?.();
+      }
+    } else if (enemy.aiState === 'warn') {
+      updateSniperSlitBeam();
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'fire';
+        enemy.aiTimer = 0.22;
+        enemy.beamActive = true;
+        callbacks?.onLanceFire?.();
+      }
+    } else if (enemy.aiState === 'fire') {
+      enemy.beamActive = true;
+      if (enemy.aiTimer <= 0) {
+        enemy.beamActive = false;
+        enemy.exitBeam = null;
+        enemy.aiState = 'cooldown';
+        enemy.aiTimer = 1.65;
+      }
+    }
+  } else if (enemy.type === 'BULWARK') {
+    const spec = ENEMY_TYPES.BULWARK;
+    const targetAng = bullet.active ? Math.atan2(bullet.y - enemy.y, bullet.x - enemy.x) : angleToPlayer;
+    const diff = shortestAngleDiff(enemy.facing, targetAng);
+    enemy.facing += Math.sign(diff) * Math.min(Math.abs(diff), 2.1 * dt);
+    enemy.vx = (dxToPlayer / distToPlayer) * spec.speed * sm;
+    enemy.vy = (dyToPlayer / distToPlayer) * spec.speed * sm;
+    if (enemy.shieldRecoil > 0) enemy.shieldRecoil = Math.max(0, enemy.shieldRecoil - dt * 20);
+  } else if (enemy.type === 'CRUCIBLE') {
+    const spec = ENEMY_TYPES.CRUCIBLE;
+    enemy.aiTimer -= dt;
+    enemy.facing = angleToPlayer;
+    if (enemy.aiState === 'drift') {
+      enemy.coreExposed = false;
+      enemy.vx = (dxToPlayer / distToPlayer) * spec.speed * sm;
+      enemy.vy = (dyToPlayer / distToPlayer) * spec.speed * sm;
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'warn';
+        enemy.aiTimer = 0.85;
+        enemy.pulseX = enemy.x;
+        enemy.pulseY = enemy.y;
+      }
+    } else if (enemy.aiState === 'warn') {
+      enemy.vx *= Math.exp(-8 * dt);
+      enemy.vy *= Math.exp(-8 * dt);
+      enemy.pulseX = enemy.x;
+      enemy.pulseY = enemy.y;
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'fire';
+        enemy.aiTimer = 0.22;
+        callbacks?.onCruciblePulse?.(enemy);
+      }
+    } else if (enemy.aiState === 'fire') {
+      enemy.vx = 0;
+      enemy.vy = 0;
+      if (enemy.aiTimer <= 0) {
+        enemy.aiState = 'exposed';
+        enemy.aiTimer = 1.25;
+        enemy.coreExposed = true;
+      }
+    } else {
+      enemy.vx *= Math.exp(-6 * dt);
+      enemy.vy *= Math.exp(-6 * dt);
+      enemy.coreExposed = true;
+      if (enemy.aiTimer <= 0) {
+        enemy.coreExposed = false;
+        enemy.aiState = 'drift';
+        enemy.aiTimer = 1.9;
       }
     }
   }

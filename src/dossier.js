@@ -55,6 +55,46 @@ export const DOSSIER_ENTRIES = {
     counterplay: 'Uses paired Wall-Warp Slits to flank and launch warp-waves—fire through Slits for Bank Crits and Parry its Blink-Volleys.',
     iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,5 30,18 18,31 6,18" fill="#0E2230" stroke="#38BDF8" stroke-width="2"/><polygon points="18,10 25,18 18,26 11,18" fill="#F4F4F0" opacity="0.85"/><line x1="4" y1="18" x2="32" y2="18" stroke="#F5B841" stroke-width="1.5"/></svg>',
   },
+  rift_blade: {
+    id: 'rift_blade',
+    name: 'RIFT-BLADE',
+    tag: 'ACT II // SLIT FLANKER',
+    color: '#38BDF8',
+    counterplay: 'Blinks through Wall-Warp Slits before lunging—watch the cyan windup slash and Phase Dash or Parry its lunge.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="30,18 10,8 15,18 10,28" fill="#0E2230" stroke="#38BDF8" stroke-width="2"/><line x1="8" y1="18" x2="26" y2="18" stroke="#F4F4F0" stroke-width="1.5"/></svg>',
+  },
+  prism_mage: {
+    id: 'prism_mage',
+    name: 'PRISM-MAGE',
+    tag: 'ACT II // ARTILLERY',
+    color: '#38BDF8',
+    counterplay: 'Lobs cyan orbs that split off Split Prisms—dodge lanes and rush it with a Bank Shot or Phantom Shard.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,6 28,14 24,28 12,28 8,14" fill="#161923" stroke="#38BDF8" stroke-width="1.8"/><circle cx="18" cy="18" r="4" fill="#F5B841"/></svg>',
+  },
+  slit_sniper: {
+    id: 'slit_sniper',
+    name: 'SLIT-SNIPER',
+    tag: 'ACT II // PORTAL RAIL',
+    color: '#E63946',
+    counterplay: 'Fires crimson rail beams THROUGH Wall-Warp Slits onto the opposite side—Phase Dash when the warning line snaps.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,4 28,18 18,32 8,18" fill="#1A1E29" stroke="#E63946" stroke-width="1.8"/><line x1="6" y1="18" x2="30" y2="18" stroke="#38BDF8" stroke-width="2"/></svg>',
+  },
+  bulwark: {
+    id: 'bulwark',
+    name: 'BULWARK',
+    tag: 'ACT II // HEAVY TANK',
+    color: '#F5B841',
+    counterplay: '2 HP front shield deflects Tier 1 AND straight Tier 2 shots—flank through Wall-Warp Slits, Bank Shot, Tier 3, or Keg blast.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><polygon points="18,6 29,12 29,24 18,30 7,24 7,12" fill="#1F2430" stroke="#F4F4F0" stroke-width="1.8"/><path d="M24,6 A15,15 0 0,1 24,30" stroke="#F5B841" stroke-width="4.5"/></svg>',
+  },
+  crucible: {
+    id: 'crucible',
+    name: 'CRUCIBLE',
+    tag: 'ACT II // JUGGERNAUT',
+    color: '#C88A4B',
+    counterplay: '3 HP armored citadel emitting crimson shockwave rings—Phase Dash the pulse, then punish its exposed core.',
+    iconSvg: '<svg viewBox="0 0 36 36" width="28" height="28" fill="none"><rect x="8" y="8" width="20" height="20" fill="#1F2430" stroke="#C88A4B" stroke-width="2.2"/><circle cx="18" cy="18" r="6" fill="#E63946" stroke="#F4F4F0" stroke-width="1.2"/></svg>',
+  },
   apex: {
     id: 'apex',
     name: 'GILDED APEX',
@@ -73,7 +113,10 @@ export const DOSSIER_ENTRIES = {
   },
 };
 
-export const DOSSIER_ORDER = ['dart', 'aegis', 'lance', 'vex', 'ronin', 'ram', 'apex', 'arbiter', 'rift_warden'];
+export const DOSSIER_ORDER = [
+  'dart', 'aegis', 'lance', 'vex', 'ronin', 'ram', 'apex', 'arbiter',
+  'rift_blade', 'prism_mage', 'slit_sniper', 'bulwark', 'crucible', 'rift_warden',
+];
 
 export function createDefaultDossier() {
   const out = {};
@@ -106,6 +149,11 @@ export function mapFatalLabelToDossierKey(label = '') {
   if (up.includes('LANCE')) return 'lance';
   if (up.includes('VEX')) return 'vex';
   if (up.includes('AEGIS')) return 'aegis';
+  if (up.includes('RIFT-BLADE') || up.includes('RIFT_BLADE')) return 'rift_blade';
+  if (up.includes('PRISM')) return 'prism_mage';
+  if (up.includes('SNIPER')) return 'slit_sniper';
+  if (up.includes('BULWARK')) return 'bulwark';
+  if (up.includes('CRUCIBLE')) return 'crucible';
   if (up.includes('RIFT')) return 'rift_warden';
   if (up.includes('RAM')) return 'ram';
   if (up.includes('RONIN')) return 'ronin';

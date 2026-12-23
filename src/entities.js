@@ -33,6 +33,7 @@ export function createPlayer(rig, dustPool) {
     wasDiagInput: false,
     hp: PLAYER_CONFIG.maxHp,
     maxHp: PLAYER_CONFIG.maxHp,
+    gildedGuard: 0,
     crownId: 'iron',
     crownMoveSpeedMult: 1.0,
     crownParryMult: 1.0,
@@ -147,6 +148,7 @@ export function createPlayer(rig, dustPool) {
     player.crownParryMult = crownDef?.parryRadiusMult ?? 1.0;
     player.hp = finalMaxHp;
     player.maxHp = finalMaxHp;
+    player.gildedGuard = 0;
     player.grappleArmorTimer = 0;
     player.grappleArmorCd = 0;
     player.wasGrappling = false;
